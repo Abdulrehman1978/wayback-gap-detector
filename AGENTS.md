@@ -26,6 +26,9 @@ All of these must pass before a change is complete (CI runs the same commands).
   `requirements.txt` together. Regenerate `requirements.txt` with
   `uv export --no-dev --no-hashes --no-emit-project -o requirements.txt`.
 - Keep `README.md` and `README_ja.md` in sync; update both together.
+- `README.md` covers what users do, what they get, and what to do next when
+  a run stops. Leave out what the logs and error messages already tell them,
+  such as wait times, conditions and message wording.
 - `ARCHITECTURE.md` covers the data flow, the cache schema, rules that span
   functions, and one-line roles of the key functions; update it when those
   change. Leave function-level details (signatures, edge cases, log wording,

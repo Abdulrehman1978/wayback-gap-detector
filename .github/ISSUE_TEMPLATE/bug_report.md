@@ -26,7 +26,7 @@ assignees: ""
 
 ## Environment
 
-<!-- Only if it may matter: OS, Python version, `python waygap.py --version`. -->
+<!-- Only if it may matter: OS, Python version, `waygap --version`. -->
 
 ## Possible fix
 

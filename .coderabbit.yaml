@@ -74,7 +74,9 @@ reviews:
         mode: "warning"
         instructions: |
           If README.md or README_ja.md changes, the other must be updated with
-          equivalent content. If the data flow, the cache schema, rules that
+          equivalent content. A change must not add to the READMEs what the
+          logs and error messages already tell users (wait times, conditions,
+          message wording). If the data flow, the cache schema, rules that
           span functions, or the roles of the key functions in waygap.py
           change, ARCHITECTURE.md must be updated accordingly. A change must
           not add function-level details (signatures, edge cases, log wording,
