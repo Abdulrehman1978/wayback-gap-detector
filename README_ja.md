@@ -21,7 +21,6 @@
 ## 要件
 
 - Python 3.11+（3.11と3.15でテスト済み）
-- ライブラリ依存は [requirements.txt](requirements.txt) を参照
 
 ---
 
@@ -42,6 +41,10 @@ source venv/bin/activate
 # 3. ツールと依存関係をインストール
 python -m pip install .
 ```
+
+更新するときは、`git pull` の後にもう一度 `python -m pip install .` を実行してください。
+
+uv を使う場合は、`uv sync` で開発用ツールと一緒にインストールされ、`uv run waygap ...` で実行できます。編集可能モードでインストールされるため、更新後に入れ直す必要はありません。
 
 ---
 
@@ -157,8 +160,7 @@ uv run basedpyright                     # 型チェック
 
 CIでも同じチェックを実行します。`uv add` で依存関係を変更したら、`requirements.txt` を
 `uv export --no-dev --no-hashes --no-emit-project -o requirements.txt` で再生成してください。
-バージョンは `waygap.py` の `__version__` のみで定義します。変更後は `uv lock` で
-`uv.lock` を更新してください。`uv build` でwheelとソースアーカイブを作成できます。
+バージョンは `waygap.py` の `__version__` のみで定義します。`uv build` でwheelとソースアーカイブを作成できます。
 内部設計は [ARCHITECTURE.md](ARCHITECTURE.md) を参照してください。`git blame` からフォーマットコミットを除外するには
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` を実行します。
 

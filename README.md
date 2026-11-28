@@ -19,7 +19,6 @@ A command-line tool that compares a local list of URLs against the [Wayback Mach
 ## Requirements
 
 - Python 3.11+ (tested on 3.11 and 3.15)
-- See [requirements.txt](requirements.txt) for library dependencies
 
 ---
 
@@ -40,6 +39,12 @@ source venv/bin/activate
 # 3. Install the tool and its dependencies
 python -m pip install .
 ```
+
+To update, run `python -m pip install .` again after `git pull`.
+
+If you use uv, `uv sync` installs the tool together with the development
+tools; run it with `uv run waygap ...`. It is installed in editable mode, so
+no reinstall is needed after updates.
 
 ---
 
@@ -172,9 +177,8 @@ uv run basedpyright                     # type check
 CI runs the same checks. After changing dependencies with `uv add`, regenerate
 `requirements.txt` with
 `uv export --no-dev --no-hashes --no-emit-project -o requirements.txt`.
-The version is defined only in `waygap.py` as `__version__`; after changing it,
-refresh `uv.lock` with `uv lock`. Run `uv build` to build the wheel and source
-archive. For the internal design, see [ARCHITECTURE.md](ARCHITECTURE.md). To skip
+The version is defined only in `waygap.py` as `__version__`. Run `uv build` to
+build the wheel and source archive. For the internal design, see [ARCHITECTURE.md](ARCHITECTURE.md). To skip
 formatting commits in `git blame`, run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
