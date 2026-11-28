@@ -63,9 +63,9 @@ waygap TARGET_URL [OPTIONS]
 | オプション | 既定値 | 説明 |
 |--------|---------|-------------|
 | `--ignore-protocol` | 有効 | `http` と `https` を同一視（既定ではスキームを含まないキーになる） |
-| `--no-ignore-protocol` | — | `http` と `https` を区別（全バリエーションを取得するため遅い） |
+| `--no-ignore-protocol` | — | `http` と `https` を区別（全バリエーションを取得するため遅くなることがある） |
 | `--ignore-www` | 有効 | `www.example.com` / `www2.example.com` 等を同一視（先頭の `www`/`wwwN.` を除去） |
-| `--no-ignore-www` | — | `www.example.com` と `example.com` を区別（全バリエーションを取得するため遅い） |
+| `--no-ignore-www` | — | `www.example.com` と `example.com` を区別（全バリエーションを取得するため遅くなることがある） |
 | `--input FILE` | `urls.txt` | ローカルURLリストファイルのパス |
 | `--output FILE` | `not_archived.txt` | 未アーカイブURLの出力ファイル |
 | `--cache FILE` | `archived_cdx.db` | CDX取得結果のキャッシュファイル（SQLite） |
@@ -141,7 +141,7 @@ CDX応答と手元URLリストの**両辺**を、同一のフラグ設定で [su
 - クエリ引数を辞書順ソート＋小文字化
 - パーセントエンコードの展開（`%7E`→`~`）、IDNホストのpunycode化（`xn--…`）、fragment/userinfo除去、既定ポート除去
 
-**厳格モード**（`--no-ignore-www` または `--no-ignore-protocol`）はこれらの区別を保持します。寛容モードより遅くなります。
+**厳格モード**（`--no-ignore-www` または `--no-ignore-protocol`）はこれらの区別を保持します。取得する行が増えるため、寛容モードより遅くなることがあります。
 例: `--no-ignore-www` では `http://www.a.com/p` は `com,a,www)/p` になります（既定では `com,a)/p`）。
 
 ---

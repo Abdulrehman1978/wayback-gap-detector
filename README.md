@@ -63,9 +63,9 @@ You can also run `python waygap.py ...` directly from the checkout.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--ignore-protocol` | enabled | Treat `http` and `https` as equivalent (keys are scheme-less by default) |
-| `--no-ignore-protocol` | — | Distinguish `http` from `https` (fetches every variant; slower) |
+| `--no-ignore-protocol` | — | Distinguish `http` from `https` (fetches every variant; can be slower) |
 | `--ignore-www` | enabled | Treat `www.example.com` / `www2.example.com` etc. as equivalent (leading `www`/`wwwN.` removed) |
-| `--no-ignore-www` | — | Distinguish `www.example.com` from `example.com` (fetches every variant; slower) |
+| `--no-ignore-www` | — | Distinguish `www.example.com` from `example.com` (fetches every variant; can be slower) |
 | `--input FILE` | `urls.txt` | Path to the local URL list file |
 | `--output FILE` | `not_archived.txt` | Output file for unarchived URLs |
 | `--cache FILE` | `archived_cdx.db` | Cache file for CDX results (SQLite) |
@@ -155,7 +155,8 @@ canonicalization family that CDX uses for `urlkey`:
   fragments/userinfo stripped, default ports removed
 
 **Strict mode** (`--no-ignore-www` and/or `--no-ignore-protocol`) keeps
-those distinctions instead. This is slower than lenient mode.
+those distinctions instead. It fetches more rows, so it can be slower than
+lenient mode.
 Example: with `--no-ignore-www`, `http://www.a.com/p` becomes
 `com,a,www)/p` (by default it is `com,a)/p`).
 
