@@ -96,17 +96,10 @@ waygap "https://example.com/blog/*" \
   --output missing.txt
 ```
 
-You can also add `--output-archived archived.txt` to write the archived URLs to a separate file.
+Completed caches are reused until you pass `--refresh`. Use `--refresh` to
+include URLs archived since the cache was built.
 
-Completed caches are reused until you pass `--refresh`. The reuse log shows the
-UTC build time (or `unknown` if it is missing, invalid, or lacks a time zone).
-It suggests `--refresh` when the cache is at least seven days old or its build
-time is unknown. This is advisory only; caches do not expire automatically.
-Use `--refresh` to include URLs archived since the cache was built.
-
-SQLite errors identify the cache file and keep the underlying error message.
-If the cache is corrupt, use `--refresh` to rebuild it. For unexpected errors,
-add `-v` to include a traceback for troubleshooting.
+For unexpected errors, add `-v` to include a traceback for troubleshooting.
 
 ### Resume an interrupted fetch
 
@@ -115,42 +108,9 @@ recorded in the cache database, so re-running the same command fetches only
 the missing pages. No manual cleanup is needed; use `--refresh` only when you
 want to rebuild the cache from scratch.
 
-If the CDX API answers HTTP 429 (Too Many Requests), the tool pauses all
-requests before trying again, waiting about 7 minutes while the limit
-persists, or up to about 12 minutes if the server asks for longer waits. If
-it still persists, the run stops with an error; wait several minutes, then
-re-run as described in this section. If a 5xx response carries Retry-After,
-the tool pauses all requests for that time in the same way; if the server
-asks for more than 4 minutes, the run stops with an error, so re-run after
-that time.
-
 `--resume-key` is only needed for the `resumeKey` fallback path (used when the
-server does not support pagination). If a fallback run fails mid-way, the tool
-logs the `resumeKey` value — add it to your original command (without
-`--refresh`) to continue:
-
-```bash
-waygap "https://example.com/blog/*" \
-  --input urls.txt \
-  --cache my_cache.db \
-  --limit 50000 \
-  --resume-key "<RESUME_KEY>"
-```
-
-`--resume-key` only continues an interrupted fallback fetch in the same cache:
-the cache file must exist, be incomplete, and have been built with the same
-target URL and options. The key must match the checkpoint saved in that cache
-when a request failed, after its preceding rows were stored. Keys from another
-run and older caches without a verified checkpoint are rejected; omit
-`--resume-key` to fetch again from the beginning while keeping stored URLs.
-Otherwise the tool stops with an error without
-deleting or overwriting the cache. It cannot be combined with `--no-cache` or
-`--refresh`.
-
-If the first fallback request fails before receiving a resume key, re-run the
-same command to start from the beginning. With `--no-cache`, the temporary
-database is deleted when the run ends, so re-running also starts from the
-beginning. Omit `--no-cache` on future runs to retain progress.
+server does not support pagination): if a fallback run fails mid-way, add the
+`--resume-key` option that the tool logs to the same command.
 
 ---
 
@@ -166,7 +126,7 @@ https://example.com/blog/post-3
 
 Blank lines are ignored.
 
-A URL that cannot be converted into a surt key (for example, one with a port above 65535) does not stop the run. An input line with such a URL is logged as a warning with its line number and written to the unarchived output. A CDX row with such a URL is logged as a warning and skipped.
+An input line whose URL cannot be converted into a surt key (for example, one with a port above 65535) is written to the unarchived output.
 
 ---
 
@@ -190,17 +150,9 @@ canonicalization family that CDX uses for `urlkey`:
   fragments/userinfo stripped, default ports removed
 
 **Strict mode** (`--no-ignore-www` and/or `--no-ignore-protocol`) keeps
-those distinctions instead. When either flag is set, the CDX query uses
-`collapse=original`, which folds repeated captures of the same original
-spelling while keeping every distinct variant, and the same non-default
-flags are applied to both the CDX rows and the local list. This is still
-slower than lenient mode.
+those distinctions instead. This is slower than lenient mode.
 Example: with `--no-ignore-www`, `http://www.a.com/p` becomes
 `com,a,www)/p` (by default it is `com,a)/p`).
-
-`--output-archived` reports the matched **local input lines**. Cache files
-built with different settings or an incompatible layout are detected and
-rebuilt automatically, without user action.
 
 ---
 
@@ -222,9 +174,7 @@ CI runs the same checks. After changing dependencies with `uv add`, regenerate
 `uv export --no-dev --no-hashes --no-emit-project -o requirements.txt`.
 The version is defined only in `waygap.py` as `__version__`; after changing it,
 refresh `uv.lock` with `uv lock`. Run `uv build` to build the wheel and source
-archive. CI installs each archive into a separate clean environment and checks
-its metadata and the installed `waygap --version` and `waygap --help` commands.
-For the internal design, see [ARCHITECTURE.md](ARCHITECTURE.md). To skip
+archive. For the internal design, see [ARCHITECTURE.md](ARCHITECTURE.md). To skip
 formatting commits in `git blame`, run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
