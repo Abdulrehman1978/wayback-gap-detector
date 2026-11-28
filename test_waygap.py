@@ -52,10 +52,8 @@ from waygap import (
     archived_columns,
     build_key_opts,
     count_archived,
-    detect_not_archived,
     ensure_archived_db,
     expected_meta,
-    extract_archived_urls,
     fetch_page_rows,
     fetch_resumekey_rows,
     get_num_pages,
@@ -427,225 +425,17 @@ class TestCdxParams(unittest.TestCase):
             )
 
 
-class TestExtractArchivedUrls(unittest.TestCase):
-    """Tests for the surt-key extraction from CDX data."""
-
-    def test_basic_extraction(self):
-        cdx_data = [
-            ["https://example.com/page1"],
-            ["http://example.com/page2"],
-        ]
-        result = extract_archived_urls(cdx_data)
-        self.assertEqual(
-            result,
-            {
-                normalize_key("https://example.com/page1"),
-                normalize_key("http://example.com/page2"),
-            },
-        )
-
-    def test_lenient_merges_scheme(self):
-        cdx_data = [["https://example.com/page1"], ["http://example.com/page1"]]
-        result = extract_archived_urls(cdx_data)
-        # Scheme-less keys: one single key.
-        self.assertEqual(len(result), 1)
-
-    def test_strict_keys_differ_per_scheme(self):
-        cdx_data = [["https://example.com/page1"], ["http://example.com/page1"]]
-        result = extract_archived_urls(cdx_data, build_key_opts(False, True))
-        self.assertEqual(len(result), 2)
-
-    def test_multi_column_header_uses_original_column(self):
-        cdx_data = [
-            ["urlkey", "timestamp", "original", "mimetype"],
-            ["k1", "20230101000000", "https://example.com/page1"],
-        ]
-        result = extract_archived_urls(cdx_data)
-        self.assertEqual(result, {normalize_key("https://example.com/page1")})
-
-    def test_empty_data(self):
-        self.assertEqual(extract_archived_urls([]), set())
-
-    def test_none_or_dict_or_string(self):
-        self.assertEqual(extract_archived_urls(None), set())
-        self.assertEqual(extract_archived_urls({"error": "x"}), set())
-        self.assertEqual(extract_archived_urls("invalid"), set())
-
-    def test_invalid_header_row(self):
-        cdx_data = [
-            "invalid_header",
-            ["k1", "t", "https://example.com/page1"],
-        ]
-        self.assertEqual(extract_archived_urls(cdx_data), set())
-
-    def test_string_data_rows_skipped(self):
-        cdx_data = [
-            ["urlkey", "timestamp", "original"],
-            ["k1", "t", "https://example.com/page1"],
-            "invalid row",
-            ["k2", "t", "https://example.com/page2"],
-        ]
-        result = extract_archived_urls(cdx_data)
-        self.assertEqual(len(result), 2)
-
-    def test_empty_rows_skipped(self):
-        cdx_data = [
-            ["original", "timestamp"],
-            [],
-            ["http://valid.example/"],
-            [],
-        ]
-        result = extract_archived_urls(cdx_data)
-        self.assertEqual(result, {normalize_key("http://valid.example/")})
-
-
 class TestExceptions(unittest.TestCase):
     """Tests for exception handling."""
 
     def test_input_file_not_found(self):
-        with self.assertRaises(InputFileError) as cm:
-            detect_not_archived("nonexistent_file.txt", set())
-        self.assertIn("Input file not found", str(cm.exception))
-
-
-class TestDetectNotArchived(unittest.TestCase):
-    """Tests for the in-memory unarchived-URL detection."""
-
-    def setUp(self):
-        self.temp_file = tempfile.NamedTemporaryFile(
-            mode="w", delete=False, encoding="utf-8"
-        )
-        self.temp_file.write("https://example.com/page1\n")
-        self.temp_file.write("https://example.com/page2\n")
-        self.temp_file.write("https://example.com/page3\n")
-        self.temp_file.close()
-
-    def tearDown(self):
-        os.unlink(self.temp_file.name)
-
-    def test_all_archived(self):
-        archived_keys = {
-            normalize_key("https://example.com/page1"),
-            normalize_key("https://example.com/page2"),
-            normalize_key("https://example.com/page3"),
-        }
-        result, _, _ = detect_not_archived(self.temp_file.name, archived_keys)
-        self.assertEqual(len(result), 0)
-
-    def test_some_not_archived(self):
-        archived_keys = {normalize_key("https://example.com/page1")}
-        result, _, _ = detect_not_archived(self.temp_file.name, archived_keys)
-        self.assertEqual(len(result), 2)
-        self.assertIn("https://example.com/page2", result)
-        self.assertIn("https://example.com/page3", result)
-
-    def test_protocol_independent_by_default(self):
-        """Lenient keys are scheme-less: http-archived matches https input."""
-        archived_keys = {normalize_key("http://example.com/page1")}
-        result, _, _ = detect_not_archived(self.temp_file.name, archived_keys)
-        self.assertEqual(len(result), 2)
-        self.assertNotIn("https://example.com/page1", result)
-
-    def test_strict_mode_distinguishes_scheme(self):
-        archived_keys = {
-            normalize_key("http://example.com/page1", build_key_opts(False, True))
-        }
-        result, _, _ = detect_not_archived(
-            self.temp_file.name, archived_keys, key_opts=build_key_opts(False, True)
-        )
-        self.assertEqual(len(result), 3)
-
-    def test_collect_archived(self):
-        archived_keys = {normalize_key("https://example.com/page1")}
-        not_archived, archived, total_count = detect_not_archived(
-            self.temp_file.name, archived_keys, collect_archived=True
-        )
-        self.assertEqual(total_count, 3)
-        assert archived is not None
-        self.assertEqual(len(archived), 1)
-        self.assertIn("https://example.com/page1", archived)
-        self.assertEqual(len(not_archived), 2)
-
-    def test_collect_archived_disabled(self):
-        archived_keys = {normalize_key("https://example.com/page1")}
-        not_archived, archived, total_count = detect_not_archived(
-            self.temp_file.name, archived_keys, collect_archived=False
-        )
-        self.assertIsNone(archived)
-        self.assertEqual(total_count, 3)
-        self.assertEqual(len(not_archived), 2)
-
-    def test_utf8_bom_is_not_part_of_first_url(self):
         with tempfile.TemporaryDirectory() as directory:
-            input_file = Path(directory) / "urls.txt"
-            input_file.write_bytes(
-                b"\xef\xbb\xbfhttps://example.com/page1\nhttps://example.com/page2\n"
-            )
-            archived_keys = {
-                normalize_key("https://example.com/page1"),
-                normalize_key("https://example.com/page2"),
-            }
-            not_archived, archived, total_count = detect_not_archived(
-                str(input_file), archived_keys, collect_archived=True
-            )
-        self.assertEqual(not_archived, [])
-        self.assertEqual(
-            archived, ["https://example.com/page1", "https://example.com/page2"]
-        )
-        self.assertEqual(total_count, 2)
-
-
-class TestIntegration(unittest.TestCase):
-    """Integration test: extract keys then detect unarchived URLs."""
-
-    def test_end_to_end_workflow(self):
-        cdx_data = [
-            ["https://example.com/path1"],
-            ["http://example.com/path2"],
-        ]
-        archived = extract_archived_urls(cdx_data)
-
-        with tempfile.NamedTemporaryFile(mode="w", delete=False, encoding="utf-8") as f:
-            f.write("https://example.com/path1\n")
-            f.write("https://example.com/path2\n")
-            f.write("https://example.com/path3\n")
-            temp_input = f.name
-
-        try:
-            not_archived, _, _ = detect_not_archived(temp_input, archived)
-            self.assertEqual(len(not_archived), 1)
-            self.assertEqual(not_archived[0], "https://example.com/path3")
-        finally:
-            os.unlink(temp_input)
-
-
-class TestAdditionalFeatures(unittest.TestCase):
-    """Additional edge-case tests."""
-
-    def test_extract_mixed_row_types(self):
-        cdx = [
-            ["original", "timestamp"],  # header
-            {"bad": "row"},  # malformed row
-            ["http://a.example/"],  # valid row
-            "invalid_string",  # malformed row
-            ["https://b/"],  # valid row
-        ]
-        res = extract_archived_urls(cdx)
-        self.assertEqual(
-            res,
-            {
-                normalize_key("http://a.example/"),
-                normalize_key("https://b/"),
-            },
-        )
-
-    def test_extract_header_without_original_uses_index0(self):
-        cdx = [
-            ["url", "timestamp"],  # header, no 'original' column
-            ["http://test.example/"],
-        ]
-        res = extract_archived_urls(cdx)
-        self.assertEqual(res, {normalize_key("http://test.example/")})
+            with self.assertRaises(InputFileError) as cm:
+                scan_input_against_db(
+                    os.path.join(directory, "missing.txt"),
+                    os.path.join(directory, "cache.db"),
+                )
+        self.assertIn("Input file not found", str(cm.exception))
 
 
 class TestSplitResumeKey(unittest.TestCase):
@@ -800,6 +590,43 @@ class TestSQLiteCache(unittest.TestCase):
                 arch_file.read_text(encoding="utf-8").splitlines(),
                 ["https://example.com/a", "https://example.com/b"],
             )
+
+    def test_scan_scheme_matching_follows_key_opts(self):
+        """Lenient keys match an http capture to https input; strict keys do not."""
+        cases = {
+            "lenient": (None, (1, 0, 1)),
+            "strict": (build_key_opts(False, True), (1, 1, 0)),
+        }
+        for name, (key_opts, expected) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                db_path = os.path.join(directory, "cache.db")
+                conn = open_db(db_path)
+                try:
+                    insert_urls(conn, [normalize_key("http://example.com/a", key_opts)])
+                finally:
+                    conn.close()
+                input_file = Path(directory) / "urls.txt"
+                input_file.write_text("https://example.com/a\n", encoding="utf-8")
+                result = scan_input_against_db(
+                    str(input_file), db_path, key_opts=key_opts
+                )
+            self.assertEqual(result, expected)
+
+    def test_scan_counts_without_output_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = os.path.join(directory, "cache.db")
+            conn = open_db(db_path)
+            try:
+                insert_urls(conn, [normalize_key("https://example.com/a")])
+            finally:
+                conn.close()
+            input_file = Path(directory) / "urls.txt"
+            input_file.write_text(
+                "https://example.com/a\nhttps://example.com/b\nhttps://example.com/c\n",
+                encoding="utf-8",
+            )
+            result = scan_input_against_db(str(input_file), db_path)
+        self.assertEqual(result, (3, 2, 1))
 
 
 class TestCdxRateLimiter(unittest.TestCase):
@@ -1762,6 +1589,24 @@ class TestFetchPageRowsChaining(unittest.TestCase):
         self.assertEqual(mock_session.get.call_count, 1)
         self.assertEqual(rows, [])
 
+    @patch("requests.Session")
+    def test_non_list_and_empty_rows_are_skipped(self, mock_session_cls):
+        mock_session = mock_session_cls.return_value
+        mock_session.get.return_value = _json_response(
+            [
+                ["original"],
+                {"bad": "row"},
+                ["http://a.example/"],
+                [],
+                "invalid_string",
+                ["https://b.example/"],
+            ]
+        )
+
+        rows = fetch_page_rows("http://example.com/*", 0, None, None, mock_session, {})
+
+        self.assertEqual(rows, [["http://a.example/"], ["https://b.example/"]])
+
 
 def _drain(gen):
     """Collect a generator's yielded items and its return value."""
@@ -1827,6 +1672,29 @@ class TestFetchResumeKeyRows(unittest.TestCase):
         self.assertEqual(rows, [])
         self.assertIsNone(last_key)
         self.assertEqual(mock_session.get.call_count, 1)
+
+    @patch("requests.Session")
+    def test_non_list_and_empty_rows_are_skipped(self, mock_session_cls):
+        mock_session = mock_session_cls.return_value
+        mock_session.get.return_value = _json_response(
+            [
+                ["original"],
+                {"bad": "row"},
+                ["http://a.example/"],
+                [],
+                "invalid_string",
+                ["https://b.example/"],
+            ]
+        )
+
+        rows, last_key = _drain(
+            fetch_resumekey_rows(
+                "http://example.com/*", None, None, None, mock_session, {}
+            )
+        )
+
+        self.assertEqual(rows, [["http://a.example/"], ["https://b.example/"]])
+        self.assertIsNone(last_key)
 
     @patch("requests.Session")
     def test_repeated_response_key_raises(self, mock_session_cls):
@@ -3586,21 +3454,6 @@ class TestUnparsableUrls(unittest.TestCase):
             normalize_key("http://a.example/"),
         )
 
-    def test_extract_skips_unparsable_rows(self):
-        cdx_data = [
-            ["http://a.example/"],
-            [BAD_PORT_URL],
-            [LONE_SURROGATE_URL],
-            ["http://b.example/"],
-        ]
-        with self.assertLogs("waygap", level="WARNING") as logs:
-            result = extract_archived_urls(cdx_data)
-        self.assertEqual(
-            result,
-            {normalize_key("http://a.example/"), normalize_key("http://b.example/")},
-        )
-        self.assertIn(repr(BAD_PORT_URL), "\n".join(logs.output))
-
     @patch("requests.Session")
     def test_pagination_completes_past_unparsable_rows(self, mock_session_cls):
         def _route(url, params=None, headers=None, timeout=None):
@@ -3710,20 +3563,6 @@ class TestUnparsableUrls(unittest.TestCase):
         text = "\n".join(logs.output)
         self.assertIn("line 2", text)
         self.assertIn(repr(BAD_PORT_URL), text)
-
-    def test_detect_reports_unparsable_line_as_unarchived(self):
-        with tempfile.TemporaryDirectory() as directory:
-            input_file = self._write_input(directory)
-            with self.assertLogs("waygap", level="WARNING") as logs:
-                not_archived, archived, total = detect_not_archived(
-                    input_file,
-                    {normalize_key("http://a.example/")},
-                    collect_archived=True,
-                )
-        self.assertEqual(not_archived, [BAD_PORT_URL, "http://b.example/"])
-        self.assertEqual(archived, ["http://a.example/"])
-        self.assertEqual(total, 3)
-        self.assertIn("line 2", "\n".join(logs.output))
 
     def test_main_finishes_with_unparsable_input_line(self):
         with tempfile.TemporaryDirectory() as directory:
