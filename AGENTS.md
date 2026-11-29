@@ -34,6 +34,10 @@ All of these must pass before a change is complete (CI runs the same commands).
   change. Leave function-level details (signatures, edge cases, log wording,
   retry counts) to the code, adding docstrings or comments only where the
   code alone is unclear.
+- In the `ARCHITECTURE.md` function table, each row is one sentence saying
+  what the function is for. Do not add return values, exceptions, conditions
+  ("only when", "on HTTP 400") or lists of cases. Put rules that span
+  functions in their own section, not in the table.
 
 ## Commits
 

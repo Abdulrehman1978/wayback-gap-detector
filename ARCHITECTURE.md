@@ -62,7 +62,7 @@ flowchart TD
 
 | Table | Definition | Purpose |
 |---|---|---|
-| `meta` | `(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID` | Run parameters, `key_profile`, `completed` flag, `built_at` (UTC completion time), `mode`, `resume_key`, etc. Rebuilt automatically when parameters differ. `completed` is set to 1 only after the whole fetch finishes, so an interrupted fetch is never reused as complete. `built_at` is written atomically with completion, cleared when marked incomplete, and is not part of cache identity. |
+| `meta` | `(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID` | Run parameters, `key_profile`, `completed` flag, `built_at` (UTC completion time), `mode`, `resume_key`, etc. Rebuilt automatically when parameters differ. `completed` is set to 1 only after the whole fetch finishes, so an interrupted fetch is never reused as complete. `built_at` is written atomically with completion, cleared when marked incomplete, and is not part of cache identity. `resume_key` is the resumeKey of the request that failed, which `--resume-key` must match. |
 | `archived` | `(key TEXT PRIMARY KEY) WITHOUT ROWID` | Set of surt keys only (`original` is not stored) |
 | `pages_done` | `(page INTEGER PRIMARY KEY)` | Fetched page numbers. On interruption, only missing pages are fetched again |
 
@@ -73,41 +73,50 @@ flowchart TD
 | Function | Description |
 |---|---|
 | `build_key_opts` | surt options for a run |
-| `key_profile` | Stable fingerprint for cache identity (e.g. `surt-default` / `surt:host_massage=False`) |
+| `key_profile` | Stable fingerprint for cache identity |
 | `normalize_key` | Converts a URL to a surt key |
-| `_try_normalize_key` | Wraps `normalize_key` for every caller; returns `None` for a URL that surt cannot parse, so the CDX row is skipped and the input line is reported as unarchived |
-| `canonicalize_nodns` | Copy of surt.GoogleURLCanonicalizer.canonicalize. Only `attemptIPFormats()` is replaced with a DNS-free variant (removing `socket.gethostbyname_ex` for numerically shaped hosts). Byte-identical to the default canonicalizer for ordinary hosts |
+| `_try_normalize_key` | Wraps `normalize_key` for every caller to handle URLs that surt cannot parse |
+| `canonicalize_nodns` | DNS-free copy of `surt.GoogleURLCanonicalizer.canonicalize` |
 
 ### CDX API layer
 
 | Function | Description |
 |---|---|
-| `_pause` | Waits for `seconds`, raising the internal `_FetchCancelled` once `stop` is set |
-| `_RateLimiter.wait` | Spaces calls at least `interval` seconds apart across threads. The module-level `_CDX_LIMITER` is shared by every CDX request |
+| `_pause` | Waits for `seconds` in a way that stopping the fetch can interrupt |
+| `_RateLimiter.wait` | Spaces calls at least `interval` seconds apart across threads |
 | `_RateLimiter.pause` | Holds every caller's `wait()` for the given number of seconds |
-| `make_session` | Creates a `Session` that retries only connection and read errors (HTTP 429 is left to `_cdx_get`, 5xx to `_get_with_retries`) |
-| `_cdx_get` | Sends one GET through the shared limiter; on HTTP 429, pauses every CDX request before sending again |
-| `_wait_after_5xx` | Waits before resending after a 5xx for `_get_with_retries`; a Retry-After pauses every CDX request |
+| `make_session` | Creates a `Session` that retries only connection and read errors |
+| `_cdx_get` | Sends one GET through the shared limiter and handles HTTP 429 |
+| `_wait_after_5xx` | Waits before resending after a 5xx for `_get_with_retries` |
 | `_cdx_params` | Builds request parameters shared by both fetch paths |
 | `_split_resume_key` | Splits a trailing resumeKey off the raw response |
 | `_strip_header` | Removes the header row (`urlkey`/`original`) at the start of a chunk |
-| `_get_with_retries` | GET with retries for every CDX request (5xx through `_wait_after_5xx`) |
+| `_get_with_retries` | GET with retries |
 | `get_num_pages` | Fetches the total page count via `showNumPages` |
 | `fetch_page_rows` | Fetches one page |
 | `fetch_resumekey_rows` | Generator for sequential resumeKey fetching |
 | `_rows_to_keys` | Converts CDX rows into a list of surt keys |
-| `_fetch_pages_parallel` | Fetches the given pages in a thread pool, keeping only a bounded number of pages in flight, and yields `(page, keys)` as they complete (see [Stopping a pagination fetch](#stopping-a-pagination-fetch)) |
+| `_fetch_pages_parallel` | Fetches the given pages in a thread pool, keeping only a bounded number of pages in flight (see [Stopping a pagination fetch](#stopping-a-pagination-fetch)) |
 
 ### Orchestration and matching
 
 | Function | Description |
 |---|---|
 | `_cache_error` | Builds a `CacheError` with the failed SQLite database's path and recovery guidance |
-| `ensure_archived_db` | Determines reuse/resume/rebuild (including profile or column-layout mismatches) and builds the DB, returning its path |
-| `_store_resumekey_rows` | Inserts the keys of `fetch_resumekey_rows` rows in batches and returns the count. After a failed request (`ResumeKeyRequestError`), the failed request's key is stored in `meta.resume_key` |
+| `ensure_archived_db` | Determines reuse/resume/rebuild and builds the DB |
+| `_store_resumekey_rows` | Inserts the keys of `fetch_resumekey_rows` rows in batches |
 | `count_input_lines` | Counts total lines quickly for the `scan_input_against_db` progress bar |
 | `scan_input_against_db` | Streams, keys, batch-queries, and incrementally writes the input |
 | `main` | CLI entry point (argument parsing, `build_key_opts`, DB setup, matching, exit code) |
+
+### Rate limiting and retries
+
+Every CDX request goes through `_get_with_retries`, which sends it with
+`_cdx_get`; `_cdx_get` waits on the module-level `_CDX_LIMITER`, which is
+shared by every CDX request. The session from `make_session` retries only
+connection and read errors. HTTP 429 is left to `_cdx_get`, which pauses every
+CDX request, and 5xx to `_get_with_retries`, which waits through
+`_wait_after_5xx`; a Retry-After on a 5xx also pauses every CDX request.
 
 ### Stopping a pagination fetch
 
