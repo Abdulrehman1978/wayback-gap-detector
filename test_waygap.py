@@ -327,8 +327,6 @@ class TestNormalizeKeyStrict(unittest.TestCase):
 
 
 class TestCdxParams(unittest.TestCase):
-    """Tests for CDX request parameter construction."""
-
     def test_page_params_lenient(self):
         p = _cdx_params(
             "http://example.com/*", page=0, page_size=None, collapse=CDX_COLLAPSE
@@ -426,8 +424,6 @@ class TestCdxParams(unittest.TestCase):
 
 
 class TestExceptions(unittest.TestCase):
-    """Tests for exception handling."""
-
     def test_input_file_not_found(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(InputFileError) as cm:
@@ -2397,8 +2393,6 @@ class TestMainInputValidation(unittest.TestCase):
 
 
 class TestMainResumeKeyOptions(unittest.TestCase):
-    """Tests for CLI option combinations with --resume-key."""
-
     def _run_main(self, *args):
         with (
             patch("sys.argv", ["waygap.py", TARGET, *args]),
@@ -2472,8 +2466,6 @@ class TestMainWorkersDefault(unittest.TestCase):
 
 
 class TestMainInterrupt(unittest.TestCase):
-    """Tests for Ctrl+C handling in main()."""
-
     @patch("waygap.ensure_archived_db", side_effect=KeyboardInterrupt)
     def test_ctrl_c_exits_with_130_and_rerun_hint(self, _ensure):
         input_file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "urls.txt"
@@ -2513,8 +2505,6 @@ class TestMainInterrupt(unittest.TestCase):
 
 
 class TestCDXPaginationDB(unittest.TestCase):
-    """Tests for pagination fetch into SQLite (mocked API)."""
-
     @patch("requests.Session")
     def test_pagination_build_and_reuse(self, mock_session_cls):
         def _route(url, params=None, headers=None, timeout=None):
