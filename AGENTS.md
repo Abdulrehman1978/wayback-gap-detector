@@ -38,6 +38,12 @@ All of these must pass before a change is complete (CI runs the same commands).
   what the function is for. Do not add return values, exceptions, conditions
   ("only when", "on HTTP 400") or lists of cases. Put rules that span
   functions in their own section, not in the table.
+- Add docstrings or comments only where the code alone is unclear; names
+  and type annotations count as code. Examples: reasons and external
+  constraints; return values, exceptions and conditions that callers rely
+  on; ordering that spans several places; the source and license of copied
+  code. Do not restate the code or names. The existing section banners
+  (`# ====`) may stay, but do not add new ones.
 
 ## Commits
 
