@@ -64,6 +64,9 @@ CACHE_FILE = "archived_cdx.db"
 CACHE_AGE_WARNING = timedelta(days=7)
 ARCHIVED_FILE = "archived.txt"
 
+# Keep this a string literal: setuptools (see pyproject.toml) reads a literal
+# without importing this module, while anything else makes it import waygap,
+# which fails in a build environment without the runtime dependencies.
 __version__ = "0.1.0"
 USER_AGENT = f"Wayback-Gap-Detector/{__version__} (https://github.com/nabikita3974/wayback-gap-detector)"
 
