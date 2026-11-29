@@ -81,11 +81,7 @@ reviews:
           change, ARCHITECTURE.md must be updated accordingly. A change must
           not add function-level details (signatures, edge cases, log wording,
           retry counts) to ARCHITECTURE.md; leave them to the code, with
-          docstrings or comments only where the code alone is unclear. Each
-          row of the ARCHITECTURE.md function table must be one sentence
-          saying what the function is for, without return values,
-          exceptions, conditions or lists of cases; rules that span
-          functions belong in their own section, not in the table.
+          docstrings or comments only where the code alone is unclear.
       - name: "Dependencies in sync"
         mode: "warning"
         instructions: |
