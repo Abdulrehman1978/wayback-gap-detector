@@ -3,6 +3,7 @@
 ## Overview
 
 A CLI tool that compares a local URL list against Wayback Machine CDX API responses to find URLs that have not been archived.
+It is distributed as a Python package that installs the `waygap` command.
 Matching uses [surt](https://github.com/internetarchive/surt) keys, applied with identical settings to both the CDX `original` rows and the local URLs, and compares keys directly.
 Only the `original` column is fetched from CDX (`fl=original`).
 The cache is a single SQLite `.db` file. Fetching primarily uses pagination in parallel, falling back to sequential resumeKey fetches only when pagination is unavailable.
@@ -13,14 +14,6 @@ There are two key modes:
 - **strict** (`--no-ignore-www` / `--no-ignore-protocol`): applies `host_massage=False` / `with_scheme=True`. CDX queries use `collapse=original` (folds only consecutive duplicates of the same `original` spelling; distinct variants are kept).
 
 Page-count queries (`showNumPages`) send the same `pageSize` and `collapse` as page fetches.
-
-## Packaging
-
-The distribution installs the single `waygap.py` module and exposes `waygap:main`
-as the `waygap` console command. Setuptools reads the version from the literal
-`waygap.__version__`, so the CLI, User-Agent and distribution metadata share one
-version. The source archive also includes the tests, documentation and dependency
-files; building it does not require importing the runtime dependencies.
 
 ## Data flow
 
