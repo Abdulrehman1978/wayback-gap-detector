@@ -46,7 +46,6 @@ from tqdm import tqdm
 from urllib3.exceptions import InvalidHeader
 from urllib3.util import Retry
 
-# Logger setup
 logger = logging.getLogger(__name__)
 
 
@@ -116,8 +115,6 @@ FETCH_POLL_INTERVAL = 0.5
 # Custom Exceptions
 # ========================================
 class WaybackGapDetectorError(Exception):
-    """Base exception for Wayback Gap Detector"""
-
     pass
 
 
@@ -147,8 +144,6 @@ class InputFileError(WaybackGapDetectorError):
 
 
 class CacheError(WaybackGapDetectorError):
-    """Local cache (SQLite) related errors"""
-
     pass
 
 
@@ -312,8 +307,6 @@ def normalize_key(url: str, key_opts: dict[str, Any] | None = None) -> str:
         # scheme was spelled in the input file or in the CDX data.
         m = _SCHEME_RE.match(text)
         if m:
-            # m.group(0) spans "scheme:"; lower it while keeping the colon
-            # and everything after it intact.
             text = m.group(0).lower() + text[m.end() :]
     return _surt_key(text, **opts)
 
@@ -495,7 +488,6 @@ def count_archived(conn: sqlite3.Connection) -> int:
 
 
 def batch_lookup_found(conn: sqlite3.Connection, keys: list[str]) -> set[str]:
-    """Return the subset of surt `keys` present in the archived table."""
     found: set[str] = set()
     for i in range(0, len(keys), 999):
         chunk = keys[i : i + 999]
@@ -1154,6 +1146,9 @@ def _fetch_pages_parallel(
     ex.shutdown()
 
 
+# ========================================
+# Main logic
+# ========================================
 def _store_resumekey_rows(
     conn: sqlite3.Connection,
     rows: Iterable[list],
@@ -1400,9 +1395,6 @@ def ensure_archived_db(
         conn.close()
 
 
-# ========================================
-# Main logic
-# ========================================
 def count_input_lines(input_file: str) -> int | None:
     """Fast line count for progress bars. Returns None on failure."""
     try:
@@ -1504,7 +1496,6 @@ def scan_input_against_db(
 
 
 def main() -> int:
-    """Entry point for the CLI."""
     parser = argparse.ArgumentParser(
         description="Wayback Gap Detector - Find URLs that have not been archived",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1646,7 +1637,6 @@ examples:
     if args.resume_key is not None and (args.no_cache or args.refresh):
         parser.error("--resume-key cannot be combined with --no-cache or --refresh")
 
-    # Configure logging
     log_level = logging.DEBUG if args.verbose else logging.INFO
     logging.basicConfig(level=log_level, format="%(levelname)s: %(message)s")
 
