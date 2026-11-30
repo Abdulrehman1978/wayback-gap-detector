@@ -1,6 +1,6 @@
 # Wayback Gap Detector
 
-A command-line tool that compares a local list of URLs against the [Wayback Machine](https://web.archive.org/) CDX API to identify URLs that have **not** been archived.
+A command-line tool that detects, in one go, which of a large number of URLs on a specific domain have **not** been archived in the [Wayback Machine](https://web.archive.org/).
 
 ---
 
@@ -57,6 +57,10 @@ waygap TARGET_URL [OPTIONS]
 You can also run `python waygap.py ...` directly from the checkout.
 
 `TARGET_URL` is a wildcard URL passed to the CDX API (e.g. `https://example.com/blog/*`).
+
+A run checks only the URLs within `TARGET_URL`. Any URL outside it in the input list (such as a URL on another domain) is written to the unarchived output, even if it is archived.
+
+For a list that spans several domains, split it into one input file per domain and run once per domain, changing `TARGET_URL` and `--output` (and `--output-archived`, if you use it) each time (using a separate `--cache` per domain also lets each cache be reused next time). If each domain has only a few URLs, another tool that can check a list of mixed domains as is (such as Save Page Now for Google Sheets) is a better fit.
 
 ### Options
 
