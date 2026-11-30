@@ -6,13 +6,10 @@ A command-line tool that detects, in one go, which of a large number of URLs on 
 
 ## Features
 
-- Fetches archived URL data from the Wayback Machine CDX API with pagination (`page=`) in parallel, falling back to `resumeKey` when pagination is unavailable
-- Caches URL keys in a local SQLite file (single `.db`) and checks them against the run settings on startup; caches built with different settings or an incompatible layout are rebuilt automatically — no manual deletion needed
-- Streams the input list against the database in batches, so tens of millions of URLs never accumulate in RAM
-- Normalizes both the CDX responses and the local URL list into the same [surt](https://github.com/internetarchive/surt) keys — absorbing spelling differences such as scheme, `www.`, query order, percent-encoding, and IDN
-- Outputs a plain-text file of unarchived URLs
-- Optionally outputs a separate file of archived URLs (the matched local input lines)
-- Resumes interrupted fetches (pagination mode records completed pages and resumes automatically; the `resumeKey` fallback uses `--resume-key`)
+- **Check large URL lists**: Fetches the archived URLs for the given domain in bulk through the Wayback Machine CDX API and matches them against your local list. Because it does not query URLs one by one, and matching does not hold the list in memory, it also suits lists of millions or tens of millions of URLs.
+- **Match despite different spellings**: Treats URLs as the same even when they differ in scheme, a leading `www.`, a trailing slash, query order, percent-encoding and so on (you can also choose to distinguish scheme and `www.`).
+- **Reuse fetched results**: The fetched list is saved in a cache, so as long as `TARGET_URL` and the settings stay the same, later runs match without querying again, even with a different list. If a fetch stops partway, it can resume where it left off.
+- **Get results as text files**: Writes the unarchived URLs one per line, with the same spelling and order as in your list. Archived URLs can also be written to a separate file.
 
 ---
 
