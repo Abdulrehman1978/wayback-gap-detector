@@ -2,7 +2,7 @@
 
 > This is the Japanese translation of [README.md](README.md).
 
-ローカルのURLリストを [Wayback Machine](https://web.archive.org/) の CDX API と突き合わせ、アーカイブされて**いない**URLを検出するコマンドラインツールです。
+特定のドメインの大量のURLから、[Wayback Machine](https://web.archive.org/) にアーカイブされて**いない**URLをまとめて検出するコマンドラインツールです。
 
 ---
 
@@ -57,6 +57,10 @@ waygap TARGET_URL [OPTIONS]
 チェックアウトしたディレクトリから `python waygap.py ...` で直接実行することもできます。
 
 `TARGET_URL` はCDX APIに渡すワイルドカードURLです（例: `https://example.com/blog/*`）。
+
+1回の実行で調べるのは `TARGET_URL` の範囲だけです。範囲外のURL（別ドメインのURLなど）が入力リストにあると、アーカイブ済みでも未アーカイブとして出力されます。
+
+複数のドメインにまたがるリストは、ドメインごとに入力ファイルを分け、`TARGET_URL` と `--output` を変えて実行してください（`--cache` も分けると、次回もキャッシュを使い回せます）。ドメインごとのURLが少ない場合は、ドメインが混ざったリストをそのまま調べられる他のツール（Save Page Now for Google Sheets など）のほうが向いています。
 
 ### オプション
 
