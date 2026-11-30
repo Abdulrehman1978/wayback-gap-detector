@@ -110,8 +110,8 @@ For unexpected errors, add `-v` to include a traceback for troubleshooting.
 ### Resume an interrupted fetch
 
 Pagination mode (the default) resumes automatically: completed pages are
-recorded in the cache database, so re-running the same command fetches only
-the missing pages. No manual cleanup is needed; use `--refresh` only when you
+recorded in the cache database, so re-running the same command continues
+where it left off. No manual cleanup is needed; use `--refresh` only when you
 want to rebuild the cache from scratch.
 
 `--resume-key` is only needed for the `resumeKey` fallback path (used when the

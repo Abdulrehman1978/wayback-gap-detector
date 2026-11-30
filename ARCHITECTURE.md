@@ -26,7 +26,7 @@ flowchart TD
         ENSURE --> META{"meta check"}
         META -- "no --resume-key:\nmatch + complete" --> REUSE["Reuse cache\nno API calls"]
         META -- "no --resume-key:\nmismatch" --> REBUILD["Rebuild DB"]
-        META -- "no --resume-key:\nmatch + incomplete" --> RESUME["Resume missing pages"]
+        META -- "no --resume-key:\nmatch + incomplete" --> RESUME["Resume from the page before\nthe first missing page"]
         META -- "--resume-key:\nverified checkpoint matches" --> SEQ
         META -- "--resume-key:\notherwise" --> REJECT["CacheError\ncache not deleted or overwritten"]
         REBUILD --> NUM{"get_num_pages\nshowNumPages"}
@@ -57,7 +57,7 @@ flowchart TD
 |---|---|---|
 | `meta` | `(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID` | Run parameters, `key_profile`, `completed` flag, `built_at` (UTC completion time), `mode`, `resume_key`, etc. Rebuilt automatically when parameters differ. `completed` is set to 1 only after the whole fetch finishes, so an interrupted fetch is never reused as complete. `built_at` is written atomically with completion, cleared when marked incomplete, and is not part of cache identity. `resume_key` is the resumeKey of the request that failed, which `--resume-key` must match. |
 | `archived` | `(key TEXT PRIMARY KEY) WITHOUT ROWID` | Set of surt keys only (`original` is not stored) |
-| `pages_done` | `(page INTEGER PRIMARY KEY)` | Fetched page numbers. On interruption, only missing pages are fetched again |
+| `pages_done` | `(page INTEGER PRIMARY KEY)` | Fetched page numbers, used to resume an interrupted fetch |
 
 ## Function reference
 

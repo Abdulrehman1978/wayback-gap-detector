@@ -63,6 +63,7 @@ from waygap import (
     insert_urls,
     key_profile,
     main,
+    mark_page_done,
     normalize_key,
     open_db,
     read_meta,
@@ -2693,9 +2694,12 @@ class TestCDXPaginationDB(unittest.TestCase):
                 patch("waygap.tqdm") as progress,
             ):
                 ensure_archived_db(TARGET, cache_path, workers=1)
-            self.assertEqual(requested_pages, [1])
+            self.assertEqual(requested_pages, [0, 1])
             bar = progress.return_value.__enter__.return_value
-            bar.set_postfix.assert_called_once_with(records=2)
+            self.assertEqual(
+                [call.kwargs["records"] for call in bar.set_postfix.call_args_list],
+                [1, 2],
+            )
             self.assertEqual(count.call_count, 2)
 
     @patch("requests.Session")
@@ -2743,7 +2747,7 @@ class TestCDXPaginationDB(unittest.TestCase):
             requested_pages.clear()
             with _join_new_threads():
                 ensure_archived_db(TARGET, cache_path, workers=1)
-            self.assertEqual(requested_pages, [1, 2])
+            self.assertEqual(requested_pages, [0, 1, 2])
 
     @patch("requests.Session")
     def test_pagination_strict_uses_original_collapse(self, mock_session_cls):
@@ -3157,6 +3161,252 @@ class TestCDXPaginationDB(unittest.TestCase):
         finally:
             if os.path.exists(cache_path):
                 os.unlink(cache_path)
+
+
+class _ZipNumCdx:
+    """Fake CDX server that pages a TARGET query like a ZipNum index.
+
+    The whole index (rows of every domain, in SURT order) is cut into blocks
+    of BLOCK_ROWS rows. Page i is block first + i, where first is the block
+    holding the first row of the range, so rows added before a page move its
+    boundaries, even rows of another domain.
+    """
+
+    BLOCK_ROWS = 3
+    PREFIX = normalize_key("http://example.com/")
+
+    def __init__(self, urls: list[str]):
+        self.requested_pages: list[int] = []
+        self.set_index(urls)
+
+    def set_index(self, urls: list[str]) -> None:
+        self.index = sorted(urls, key=normalize_key)
+
+    def pages(self) -> list[list[str]]:
+        size = self.BLOCK_ROWS
+        blocks = [self.index[i : i + size] for i in range(0, len(self.index), size)]
+        in_range = [
+            [u for u in block if normalize_key(u).startswith(self.PREFIX)]
+            for block in blocks
+        ]
+        used = [i for i, rows in enumerate(in_range) if rows]
+        return in_range[used[0] : used[-1] + 1]
+
+    def target_keys(self) -> set[str]:
+        return {normalize_key(u) for rows in self.pages() for u in rows}
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        params = params or {}
+        pages = self.pages()
+        if "showNumPages" in params:
+            return _json_response(len(pages))
+        page = params["page"]
+        self.requested_pages.append(page)
+        rows = pages[page] if page < len(pages) else []
+        return _json_response([["original"], *([u] for u in rows)])
+
+
+def _example_urls(*paths: str) -> list[str]:
+    return [f"http://example.com/{p}" for p in paths]
+
+
+def _numbered(count: int) -> list[str]:
+    return [f"p{i:02d}" for i in range(1, count + 1)]
+
+
+# Rows of another domain before the range; ADDED_BEFORE sorts before both.
+_OTHER_DOMAIN = ["http://aaa.com/a1", "http://aaa.com/a2"]
+_ADDED_BEFORE = "http://aaa.com/a0"
+
+
+class TestPagedIndexChanges(unittest.TestCase):
+    """Resuming a pagination fetch after the server's index has changed."""
+
+    def setUp(self):
+        self.cache = os.path.join(
+            self.enterContext(tempfile.TemporaryDirectory()), "cache.db"
+        )
+
+    def _state(self) -> tuple[dict[str, str], set[str], set[int]]:
+        conn = sqlite3.connect(self.cache)
+        try:
+            meta = read_meta(conn)
+            keys = {r[0] for r in conn.execute("SELECT key FROM archived;")}
+            done = {r[0] for r in conn.execute("SELECT page FROM pages_done;")}
+        finally:
+            conn.close()
+        return meta, keys, done
+
+    def _make_cache(self, server: _ZipNumCdx, done: set[int]) -> None:
+        """Write the cache of a pagination fetch of `server` that stored `done`."""
+        pages = server.pages()
+        conn = open_db(self.cache)
+        try:
+            write_meta(
+                conn,
+                {
+                    **expected_meta(TARGET, {}, None),
+                    "completed": "0",
+                    "mode": "pagination",
+                    "num_pages": str(len(pages)),
+                },
+            )
+            for page in sorted(done):
+                insert_urls(conn, [normalize_key(u) for u in pages[page]])
+                mark_page_done(conn, page)
+        finally:
+            conn.close()
+
+    def _interrupt_on_insert(self, number: int):
+        """Patch insert_urls to raise KeyboardInterrupt on call `number`."""
+        calls = 0
+
+        def _insert(conn, keys):
+            nonlocal calls
+            calls += 1
+            if calls == number:
+                raise KeyboardInterrupt
+            return insert_urls(conn, keys)
+
+        return patch("waygap.insert_urls", side_effect=_insert)
+
+    def _resume_after_change(
+        self,
+        mock_session_cls,
+        before: list[str],
+        after: list[str],
+        stored_pages: int,
+        page_counts: tuple[int, int],
+    ) -> list[int]:
+        """Fetch `before` until `stored_pages` pages are stored, then resume on `after`.
+
+        Checks that every URL of `before` is cached and the cache is complete,
+        and returns the pages sent by the resume.
+        """
+        server = _ZipNumCdx(before)
+        before_keys = server.target_keys()
+        num_before = len(server.pages())
+        mock_session_cls.return_value.get.side_effect = server.get
+        with (
+            _join_new_threads(),
+            self._interrupt_on_insert(stored_pages + 1),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            ensure_archived_db(TARGET, self.cache, workers=1)
+        self.assertEqual(self._state()[2], set(range(stored_pages)))
+
+        server.set_index(after)
+        self.assertEqual((num_before, len(server.pages())), page_counts)
+        server.requested_pages.clear()
+        with _join_new_threads():
+            ensure_archived_db(TARGET, self.cache, workers=1)
+
+        meta, keys, _ = self._state()
+        self.assertEqual(before_keys - keys, set())
+        self.assertEqual(meta.get("completed"), "1")
+        return server.requested_pages
+
+    @patch("requests.Session")
+    def test_resume_after_page_shift_same_page_count(self, mock_session_cls):
+        before = _OTHER_DOMAIN + _example_urls(*_numbered(13))
+        sent = self._resume_after_change(
+            mock_session_cls,
+            before,
+            before + [_ADDED_BEFORE],
+            stored_pages=2,
+            page_counts=(5, 5),
+        )
+        self.assertEqual(sent, [1, 2, 3, 4])
+
+    @patch("requests.Session")
+    def test_resume_after_page_shift_more_pages(self, mock_session_cls):
+        before = _OTHER_DOMAIN + _example_urls(*_numbered(13))
+        sent = self._resume_after_change(
+            mock_session_cls,
+            before,
+            before + [_ADDED_BEFORE] + _example_urls("p14", "p15", "p16"),
+            stored_pages=2,
+            page_counts=(5, 6),
+        )
+        self.assertEqual(sent, [1, 2, 3, 4, 5])
+
+    @patch("requests.Session")
+    def test_resume_after_page_shift_fewer_pages(self, mock_session_cls):
+        before = _OTHER_DOMAIN + _example_urls(*_numbered(12))
+        sent = self._resume_after_change(
+            mock_session_cls,
+            before,
+            before + [_ADDED_BEFORE],
+            stored_pages=4,
+            page_counts=(5, 4),
+        )
+        self.assertEqual(sent, [3])
+
+    @patch("requests.Session")
+    def test_resume_after_page_shift_many_rows_before_resume_point(
+        self, mock_session_cls
+    ):
+        before = _OTHER_DOMAIN + _example_urls(*_numbered(13))
+        # Added inside page 1 (p02 to p04), before the resume point.
+        added = _example_urls(*(f"p02{c}" for c in "abcdefg"))
+        sent = self._resume_after_change(
+            mock_session_cls,
+            before,
+            before + added,
+            stored_pages=3,
+            page_counts=(5, 8),
+        )
+        self.assertEqual(sent, [2, 3, 4, 5, 6, 7])
+
+    @patch("requests.Session")
+    def test_resume_after_out_of_order_pages(self, mock_session_cls):
+        # Parallel workers can store page 3 before page 2 is done.
+        server = _ZipNumCdx(_OTHER_DOMAIN + _example_urls(*_numbered(12)))
+        before_keys = server.target_keys()
+        self._make_cache(server, {0, 1, 3})
+        # Added inside page 1 (p02 to p04).
+        server.set_index(server.index + _example_urls("p02a"))
+        self.assertEqual(len(server.pages()), 5)
+        mock_session_cls.return_value.get.side_effect = server.get
+
+        with _join_new_threads(), self.assertLogs("waygap", level="INFO") as logs:
+            ensure_archived_db(TARGET, self.cache, workers=1)
+
+        meta, keys, _ = self._state()
+        self.assertEqual(before_keys - keys, set())
+        self.assertEqual(meta.get("completed"), "1")
+        self.assertEqual(server.requested_pages, [1, 2, 3, 4])
+        self.assertIn(
+            "Fetching data from CDX API: http://example.com/* (5 pages, 4 pending)",
+            [r.getMessage() for r in logs.records],
+        )
+
+    @patch("requests.Session")
+    def test_resume_forgets_pages_after_first_missing(self, mock_session_cls):
+        server = _ZipNumCdx(_OTHER_DOMAIN + _example_urls(*_numbered(13)))
+        page_4_keys = {normalize_key(u) for u in server.pages()[4]}
+        self._make_cache(server, {0, 1, 2, 4})
+        mock_session_cls.return_value.get.side_effect = server.get
+
+        # Interrupted before the first fetched page is stored.
+        with (
+            _join_new_threads(),
+            self._interrupt_on_insert(1),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            ensure_archived_db(TARGET, self.cache, workers=1)
+
+        _, keys, done = self._state()
+        self.assertEqual(done, {0, 1, 2})
+        self.assertEqual(page_4_keys - keys, set())
+
+        server.requested_pages.clear()
+        with _join_new_threads():
+            ensure_archived_db(TARGET, self.cache, workers=1)
+        meta, keys, _ = self._state()
+        self.assertEqual(server.requested_pages, [2, 3, 4])
+        self.assertEqual(server.target_keys() - keys, set())
+        self.assertEqual(meta.get("completed"), "1")
 
 
 class TestParallelFetchMemory(unittest.TestCase):
