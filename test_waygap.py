@@ -23,6 +23,7 @@ import time
 import unittest
 import weakref
 from datetime import UTC, datetime, timedelta
+from http.client import RemoteDisconnected
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -30,6 +31,8 @@ import pytest
 import requests
 from requests.adapters import HTTPAdapter
 from surt import surt as upstream_surt
+from urllib3.connectionpool import HTTPConnectionPool
+from urllib3.exceptions import NewConnectionError, ProtocolError, ReadTimeoutError
 
 import waygap
 from waygap import (
@@ -1074,20 +1077,6 @@ class TestCdx5xxRetry(unittest.TestCase):
 
     @patch("waygap.time.sleep")
     @patch("requests.Session")
-    def test_request_error_waits_1_2_s(self, mock_session_cls, mock_sleep):
-        mock_session = mock_session_cls.return_value
-        mock_session.get.side_effect = [
-            requests.exceptions.ConnectionError("reset")
-        ] * 3 + [_json_response([["original"]])]
-
-        with patch("waygap._CDX_LIMITER"), self.assertRaises(CDXAPIError):
-            _get_with_retries(mock_session, self.URL, {}, {})
-
-        self.assertEqual(self._sleeps(mock_sleep), [1, 2])
-        self.assertEqual(mock_session.get.call_count, 3)
-
-    @patch("waygap.time.sleep")
-    @patch("requests.Session")
     def test_501_keeps_1_2_s_waits(self, mock_session_cls, mock_sleep):
         mock_session = mock_session_cls.return_value
         mock_session.get.side_effect = [_status_response(501)] * 3
@@ -1412,6 +1401,66 @@ class TestCdx5xxRetry(unittest.TestCase):
         self.assertEqual(mock_session.get.call_count, 2)
 
 
+class TestTransportErrorRetry(unittest.TestCase):
+    """Tests for retrying connection errors and timeouts in one place."""
+
+    URL = "https://example.invalid/"
+
+    @staticmethod
+    def _sleeps(mock_sleep) -> list:
+        return [c.args[0] for c in mock_sleep.call_args_list]
+
+    def test_session_sends_once_on_transport_error(self):
+        session = waygap.make_session()
+        # A proxy from the environment would change how the request is sent.
+        session.trust_env = False
+        errors = {
+            "read timeout": ReadTimeoutError(MagicMock(), self.URL, "Read timed out."),
+            "connection refused": NewConnectionError(MagicMock(), "refused"),
+            "closed without response": ProtocolError(
+                "Connection aborted.",
+                RemoteDisconnected("Remote end closed connection without response"),
+            ),
+        }
+        for name, error in errors.items():
+            with self.subTest(error=name):
+                with (
+                    patch.object(
+                        HTTPConnectionPool, "_make_request", side_effect=error
+                    ) as mock_send,
+                    self.assertRaises(requests.exceptions.RequestException),
+                ):
+                    session.get(self.URL, timeout=1)
+
+                self.assertEqual(mock_send.call_count, 1)
+
+    @patch("waygap.time.sleep")
+    @patch("requests.Session")
+    def test_transport_error_retried_3_times(self, mock_session_cls, mock_sleep):
+        for error in (
+            requests.exceptions.ConnectionError("reset"),
+            requests.exceptions.ReadTimeout("timed out"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                mock_sleep.reset_mock()
+                mock_session = mock_session_cls.return_value
+                mock_session.get.reset_mock()
+                mock_session.get.side_effect = [error] * 3 + [
+                    _json_response([["original"]])
+                ]
+
+                with (
+                    patch("waygap._CDX_LIMITER") as mock_limiter,
+                    self.assertRaises(CDXAPIError),
+                ):
+                    _get_with_retries(mock_session, self.URL, {}, {})
+
+                self.assertEqual(self._sleeps(mock_sleep), [10.0, 20.0])
+                self.assertEqual(mock_session.get.call_count, 3)
+                self.assertEqual(mock_limiter.wait.call_count, 3)
+                mock_limiter.pause.assert_not_called()
+
+
 def _html_response():
     """A 200 response whose body is not a page count."""
     m = MagicMock()
@@ -1431,7 +1480,9 @@ class TestShowNumPagesErrors(unittest.TestCase):
     def _sleeps(mock_sleep) -> list:
         return [c.args[0] for c in mock_sleep.call_args_list]
 
-    def _assert_retried_then_raised(self, responses, mock_session_cls, mock_sleep):
+    def _assert_retried_then_raised(
+        self, responses, mock_session_cls, mock_sleep, waits=(1, 2)
+    ):
         mock_session = mock_session_cls.return_value
         mock_session.get.side_effect = responses
 
@@ -1446,7 +1497,7 @@ class TestShowNumPagesErrors(unittest.TestCase):
             "showNumPages request failed (max retries reached)", str(cm.exception)
         )
         self.assertEqual(mock_session.get.call_count, 3)
-        self.assertEqual(self._sleeps(mock_sleep), [1, 2])
+        self.assertEqual(self._sleeps(mock_sleep), list(waits))
         warnings = [
             r.getMessage()
             for r in logs.records
@@ -1476,6 +1527,7 @@ class TestShowNumPagesErrors(unittest.TestCase):
             [requests.exceptions.ConnectionError("reset")] * 3 + [_json_response(5)],
             mock_session_cls,
             mock_sleep,
+            waits=(10.0, 20.0),
         )
 
     @patch("waygap.time.sleep")

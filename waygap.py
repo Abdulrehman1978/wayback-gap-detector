@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import requests
-from requests.adapters import HTTPAdapter
 from surt import surt
 from surt.GoogleURLCanonicalizer import (
     DECIMAL_IP,
@@ -97,11 +96,13 @@ CDX_REQUEST_INTERVAL = 3.0
 # Seconds to pause every CDX request after consecutive HTTP 429s. An IP that
 # keeps sending after a 429 gets blocked, so the pauses are long.
 CDX_429_PAUSES = (60.0, 120.0, 240.0)
-# Server errors retried with longer waits than transport errors, and seconds
-# the worker waits after the 1st and 2nd of them (a 3rd fails the request).
-# 1 s and 2 s suit brief network glitches; a struggling server needs longer.
+# Server errors retried with the waits of CDX_OUTAGE_WAITS.
 CDX_5XX_STATUSES = (500, 502, 503, 504)
-CDX_5XX_WAITS = (10.0, 20.0)
+# Seconds a worker waits after the 1st and 2nd connection error, timeout or
+# server error in CDX_5XX_STATUSES (a 3rd fails the request). A struggling
+# server or a dropped network needs longer to recover than the 1 s and 2 s
+# that other errors wait.
+CDX_OUTAGE_WAITS = (10.0, 20.0)
 # Page fetch workers. The request rate is set by CDX_REQUEST_INTERVAL, so
 # workers only hide response latency; 2 keep the interval filled.
 DEFAULT_WORKERS = 2
@@ -554,22 +555,10 @@ _CDX_LIMITER = _RateLimiter(CDX_REQUEST_INTERVAL)
 
 
 def make_session() -> requests.Session:
-    session = requests.Session()
-    # Retries connection and read errors only. No status is resent here: HTTP
-    # 429 is left to _cdx_get() and 5xx to _get_with_retries(), whose resends
-    # go through the shared limiter and observe `stop`.
-    # Retry-After stays off so that a 503 carrying it is not resent either.
-    retry = Retry(
-        total=3,
-        backoff_factor=1,
-        allowed_methods=["GET"],
-        raise_on_status=False,
-        respect_retry_after_header=False,
-    )
-    adapter = HTTPAdapter(max_retries=retry)
-    session.mount("https://", adapter)
-    session.mount("http://", adapter)
-    return session
+    # requests' default adapter sends each request once. No retrying adapter is
+    # mounted: _cdx_get() and _get_with_retries() resend instead, through the
+    # shared limiter and observing `stop`, which urllib3's retries would skip.
+    return requests.Session()
 
 
 def _split_resume_key(data: list) -> tuple[list, str | None]:
@@ -685,10 +674,10 @@ def _wait_after_5xx(
     pauses every CDX request through the limiter; after the last attempt
     only if `pause_after_last` (other workers keep sending until the run
     stops). Before the last attempt, this worker also waits
-    CDX_5XX_WAITS[attempt]; the longer of the two decides when it resends.
+    CDX_OUTAGE_WAITS[attempt]; the longer of the two decides when it resends.
     After the last attempt, returns without waiting.
     """
-    last = attempt >= len(CDX_5XX_WAITS)
+    last = attempt >= len(CDX_OUTAGE_WAITS)
     raw = response.headers.get("Retry-After")
     retry_after: float | None = None
     if raw is not None:
@@ -711,7 +700,7 @@ def _wait_after_5xx(
         )
         _CDX_LIMITER.pause(retry_after)
     if not last:
-        _pause(CDX_5XX_WAITS[attempt], stop)
+        _pause(CDX_OUTAGE_WAITS[attempt], stop)
 
 
 def _json_body_problem(response: requests.Response) -> str | None:
@@ -765,7 +754,8 @@ def _get_with_retries(
 
     Makes at most 3 attempts; within one, _cdx_get() may resend after HTTP
     429. HTTP 500/502/503/504 wait as in
-    _wait_after_5xx(); other errors wait 1 s and 2 s. HTTP 429 is handled by
+    _wait_after_5xx(), connection errors and timeouts wait CDX_OUTAGE_WAITS,
+    and other errors wait 1 s and 2 s. HTTP 429 is handled by
     _cdx_get(). Once `stop` is set, raises
     _FetchCancelled instead of sending, retrying or logging. A request
     already in progress is not interrupted.
@@ -822,7 +812,11 @@ def _get_with_retries(
                 )
                 continue
             if attempt < 2:
-                _pause(2**attempt, stop)
+                outage = isinstance(
+                    e,
+                    (requests.exceptions.ConnectionError, requests.exceptions.Timeout),
+                )
+                _pause(CDX_OUTAGE_WAITS[attempt] if outage else 2**attempt, stop)
                 continue
     if label is None:
         message = f"CDX API fetch error (max retries reached): {last_error}"

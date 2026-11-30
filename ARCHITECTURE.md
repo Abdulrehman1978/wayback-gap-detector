@@ -78,7 +78,7 @@ flowchart TD
 | `_pause` | Waits for `seconds` in a way that stopping the fetch can interrupt |
 | `_RateLimiter.wait` | Spaces calls at least `interval` seconds apart across threads |
 | `_RateLimiter.pause` | Holds every caller's `wait()` for the given number of seconds |
-| `make_session` | Creates a `Session` that retries only connection and read errors |
+| `make_session` | Creates the `Session` that sends CDX requests |
 | `_cdx_get` | Sends one GET through the shared limiter and handles HTTP 429 |
 | `_wait_after_5xx` | Waits before resending after a 5xx for `_get_with_retries` |
 | `_cdx_params` | Builds request parameters shared by both fetch paths |
@@ -106,10 +106,12 @@ flowchart TD
 
 Every CDX request goes through `_get_with_retries`, which sends it with
 `_cdx_get`; `_cdx_get` waits on the module-level `_CDX_LIMITER`, which is
-shared by every CDX request. The session from `make_session` retries only
-connection and read errors. HTTP 429 is left to `_cdx_get`, which pauses every
-CDX request, and 5xx to `_get_with_retries`, which waits through
-`_wait_after_5xx`; a Retry-After on a 5xx also pauses every CDX request.
+shared by every CDX request. The session from `make_session` sends each
+request once, leaving connection errors and timeouts to `_get_with_retries`,
+so that every resend waits on the limiter and the stop event. HTTP 429 is
+left to `_cdx_get`, which pauses every CDX request, and 5xx to
+`_get_with_retries`, which waits through `_wait_after_5xx`; a Retry-After on
+a 5xx also pauses every CDX request.
 
 ### Stopping a pagination fetch
 
