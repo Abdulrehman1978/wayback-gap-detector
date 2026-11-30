@@ -1320,8 +1320,6 @@ def ensure_archived_db(
             inserted = _store_resumekey_rows(conn, gen, key_opts)
             set_completed(conn, True)
             write_meta(conn, {"mode": "resumekey"})
-            # Finalize single-file layout.
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             logger.info(f"All chunks fetched successfully ({inserted} records total)")
             return cache_file
 
@@ -1349,7 +1347,6 @@ def ensure_archived_db(
             )
             inserted = _store_resumekey_rows(conn, gen, key_opts)
             set_completed(conn, True)
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             logger.info(f"All chunks fetched successfully ({inserted} records total)")
             return cache_file
 
@@ -1378,7 +1375,6 @@ def ensure_archived_db(
                 bar.update(1)
                 bar.set_postfix(records=archived_count)
         set_completed(conn, True)
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         logger.info(
             f"All pages fetched successfully ({count_archived(conn)} unique URLs)"
         )
