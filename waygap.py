@@ -460,6 +460,11 @@ def mark_page_done(conn: sqlite3.Connection, page: int) -> None:
         conn.execute("INSERT OR IGNORE INTO pages_done(page) VALUES (?);", (page,))
 
 
+def forget_pages_from(conn: sqlite3.Connection, page: int) -> None:
+    with conn:
+        conn.execute("DELETE FROM pages_done WHERE page >= ?;", (page,))
+
+
 def insert_urls(conn: sqlite3.Connection, keys: Iterable[str]) -> int:
     """Bulk-insert surt keys (deduplicated by PK). Returns rows attempted."""
     batch: list[tuple[str]] = []
@@ -1350,12 +1355,27 @@ def ensure_archived_db(
             logger.info(f"All chunks fetched successfully ({inserted} records total)")
             return cache_file
 
+        # Page boundaries move when the server's index changes, so stored page
+        # numbers are trusted only before the first missing page, and the
+        # fetch restarts one page earlier: while rows are only added, a row's
+        # page number drops by at most one (removed rows can still leave a gap).
         done = get_done_pages(conn)
-        pending = [p for p in range(num_pages) if p not in done]
+        first_missing = 0
+        while first_missing in done:
+            first_missing += 1
+        start = 0 if first_missing == 0 else min(first_missing, num_pages) - 1
+        pending = list(range(start, num_pages))
         logger.info(
             f"Fetching data from CDX API: {target_url} ({num_pages} pages, {len(pending)} pending)"
         )
         write_meta(conn, {"mode": "pagination", "num_pages": str(num_pages)})
+        # From the first missing page, not the restart page, so another
+        # interruption does not move the next restart back.
+        forget_pages_from(conn, first_missing)
+        # The restart page keeps its old marker, so later pages are marked only
+        # after it, or an interruption could make the next run skip it.
+        held: list[int] = []
+        restart_stored = False
         archived_count = count_archived(conn)
         with tqdm(total=len(pending), desc="Fetching pages", unit="page") as bar:
             for page, keys in _fetch_pages_parallel(
@@ -1371,7 +1391,13 @@ def ensure_archived_db(
                     changes_before = conn.total_changes
                     insert_urls(conn, keys)
                     archived_count += conn.total_changes - changes_before
-                mark_page_done(conn, page)
+                restart_stored = restart_stored or page == start
+                if restart_stored:
+                    for stored in (page, *held):
+                        mark_page_done(conn, stored)
+                    held.clear()
+                else:
+                    held.append(page)
                 bar.update(1)
                 bar.set_postfix(records=archived_count)
         set_completed(conn, True)
