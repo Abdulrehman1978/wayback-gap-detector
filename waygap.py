@@ -1372,6 +1372,10 @@ def ensure_archived_db(
         # From the first missing page, not the restart page, so another
         # interruption does not move the next restart back.
         forget_pages_from(conn, first_missing)
+        # The restart page keeps its old marker, so later pages are marked only
+        # after it, or an interruption could make the next run skip it.
+        held: list[int] = []
+        restart_stored = False
         archived_count = count_archived(conn)
         with tqdm(total=len(pending), desc="Fetching pages", unit="page") as bar:
             for page, keys in _fetch_pages_parallel(
@@ -1387,7 +1391,13 @@ def ensure_archived_db(
                     changes_before = conn.total_changes
                     insert_urls(conn, keys)
                     archived_count += conn.total_changes - changes_before
-                mark_page_done(conn, page)
+                restart_stored = restart_stored or page == start
+                if restart_stored:
+                    for stored in (page, *held):
+                        mark_page_done(conn, stored)
+                    held.clear()
+                else:
+                    held.append(page)
                 bar.update(1)
                 bar.set_postfix(records=archived_count)
         set_completed(conn, True)

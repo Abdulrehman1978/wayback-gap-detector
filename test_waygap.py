@@ -3408,6 +3408,38 @@ class TestPagedIndexChanges(unittest.TestCase):
         self.assertEqual(server.target_keys() - keys, set())
         self.assertEqual(meta.get("completed"), "1")
 
+    @patch("requests.Session")
+    def test_resume_refetches_restart_page_after_later_page_stored(
+        self, mock_session_cls
+    ):
+        server = _ZipNumCdx(_OTHER_DOMAIN + _example_urls(*_numbered(13)))
+        before_keys = server.target_keys()
+        self._make_cache(server, {0, 1})
+        # Moves the range start into the next block, and rows of the unstored
+        # page 2 into page 1.
+        server.set_index(server.index + [_ADDED_BEFORE])
+        mock_session_cls.return_value.get.side_effect = server.get
+
+        def _later_page_first(target_url, pages, *args):
+            # Workers can finish page 2 before the restart page (page 1).
+            yield pages[1], [normalize_key(u) for u in server.pages()[pages[1]]]
+            raise KeyboardInterrupt
+
+        with (
+            patch("waygap._fetch_pages_parallel", _later_page_first),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            ensure_archived_db(TARGET, self.cache, workers=1)
+        done_after_interrupt = self._state()[2]
+
+        with _join_new_threads():
+            ensure_archived_db(TARGET, self.cache, workers=1)
+        meta, keys, _ = self._state()
+        self.assertEqual(before_keys - keys, set())
+        self.assertEqual(meta.get("completed"), "1")
+        self.assertEqual(server.requested_pages, [1, 2, 3, 4])
+        self.assertEqual(done_after_interrupt, {0, 1})
+
 
 class TestParallelFetchMemory(unittest.TestCase):
     """Slow consumers must not retain every fetched page in memory."""
