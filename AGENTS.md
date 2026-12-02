@@ -22,9 +22,7 @@ All of these must pass before a change is complete (CI runs the same commands).
 ## Rules
 
 - Tests must not make external network calls; mock all API requests.
-- When changing dependencies, update `pyproject.toml`, `uv.lock` and
-  `requirements.txt` together. Regenerate `requirements.txt` with
-  `uv export --no-dev --no-hashes --no-emit-project -o requirements.txt`.
+- When changing dependencies, update `pyproject.toml` and `uv.lock` together.
 - Keep `README.md` and `README_ja.md` in sync; update both together.
 - `README.md` covers what users do, what they get, and what to do next when
   a run stops. Leave out what the logs and error messages already tell them,

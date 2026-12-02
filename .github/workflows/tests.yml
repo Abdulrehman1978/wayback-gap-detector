@@ -80,7 +80,3 @@ jobs:
         run: uv run ruff format --check .
       - name: Type check
         run: uv run basedpyright
-      - name: Check requirements.txt is up to date
-        run: |
-          uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
-          git diff --exit-code requirements.txt

@@ -159,8 +159,7 @@ uv run ruff format --check .            # フォーマットチェック
 uv run basedpyright                     # 型チェック
 ```
 
-CIでも同じチェックを実行します。`uv add` で依存関係を変更したら、`requirements.txt` を
-`uv export --no-dev --no-hashes --no-emit-project -o requirements.txt` で再生成してください。
+CIでも同じチェックを実行します。
 バージョンは `waygap.py` の `__version__` のみで定義します。`uv build` でwheelとソースアーカイブを作成できます。
 内部設計は [ARCHITECTURE.md](ARCHITECTURE.md) を参照してください。`git blame` からフォーマットコミットを除外するには
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` を実行します。

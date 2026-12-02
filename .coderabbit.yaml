@@ -85,8 +85,8 @@ reviews:
       - name: "Dependencies in sync"
         mode: "warning"
         instructions: |
-          If dependencies change, pyproject.toml, uv.lock, and requirements.txt
-          must all be updated together.
+          If dependencies change, pyproject.toml and uv.lock must be updated
+          together.
 
   tools:
     # ruff already runs in CI; other Python linters would conflict with the

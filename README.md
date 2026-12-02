@@ -176,9 +176,7 @@ uv run ruff format --check .            # format check
 uv run basedpyright                     # type check
 ```
 
-CI runs the same checks. After changing dependencies with `uv add`, regenerate
-`requirements.txt` with
-`uv export --no-dev --no-hashes --no-emit-project -o requirements.txt`.
+CI runs the same checks.
 The version is defined only in `waygap.py` as `__version__`. Run `uv build` to
 build the wheel and source archive. For the internal design, see [ARCHITECTURE.md](ARCHITECTURE.md). To skip
 formatting commits in `git blame`, run
