@@ -90,9 +90,9 @@ CDX_COLLAPSE_STRICT = "original"
 CDX_FL = "original"
 # Minimum seconds between the starts of two CDX requests, shared by all
 # threads. The CDX search API has a hard limit of 30 requests per minute;
-# the `wayback` library (v0.5.1, 2026-06) defaults to 80% of it, 24 per
-# minute. 3 s (20 per minute, ~67% of the limit) leaves headroom for retries.
-CDX_REQUEST_INTERVAL = 3.0
+# 2.5 s is 24 per minute, 80% of it, as the `wayback` library (v0.5.1,
+# 2026-06) defaults to. Retries also wait here, so they need no extra margin.
+CDX_REQUEST_INTERVAL = 2.5
 # Seconds to pause every CDX request after consecutive HTTP 429s. An IP that
 # keeps sending after a 429 gets blocked, so the pauses are long.
 CDX_429_PAUSES = (60.0, 120.0, 240.0)
