@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wayback-gap-detector"
 dynamic = ["version"]
-description = "Find URLs missing from the Wayback Machine by comparing a local list with CDX data."
+description = "Find which URLs on a specific domain are missing from the Wayback Machine by comparing a local list with CDX data."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
