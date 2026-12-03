@@ -21,27 +21,17 @@ A command-line tool that detects, in one go, which of a large number of URLs on 
 
 ## Installation
 
+Install from PyPI with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
+
 ```bash
-# 1. Clone the repository
-git clone https://github.com/nabikita3974/wayback-gap-detector.git
-cd wayback-gap-detector
-
-# 2. Create and activate a virtual environment (recommended)
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS / Linux
-source venv/bin/activate
-
-# 3. Install the tool and its dependencies
-python -m pip install .
+uv tool install wayback-gap-detector
+# or
+pipx install wayback-gap-detector
 ```
 
-To update, run `python -m pip install .` again after `git pull`.
+To update, run `uv tool upgrade wayback-gap-detector` or `pipx upgrade wayback-gap-detector`.
 
-If you use uv, `uv sync` installs the tool together with the development
-tools; run it with `uv run waygap ...`. It is installed in editable mode, so
-no reinstall is needed after updates.
+You can also install it with `python -m pip install wayback-gap-detector` in a virtual environment (add `--upgrade` to update).
 
 ---
 
@@ -50,8 +40,6 @@ no reinstall is needed after updates.
 ```
 waygap TARGET_URL [OPTIONS]
 ```
-
-You can also run `python waygap.py ...` directly from the checkout.
 
 `TARGET_URL` is a wildcard URL passed to the CDX API (e.g. `https://example.com/blog/*`).
 
@@ -167,6 +155,7 @@ Example: with `--no-ignore-www`, `http://www.a.com/p` becomes
 
 This project uses [uv](https://docs.astral.sh/uv/). `uv sync` creates `.venv`
 and installs the tool and all dependencies (and Python itself, if needed).
+Run the tool from the checkout with `uv run waygap ...`.
 
 ```bash
 uv sync
@@ -178,7 +167,7 @@ uv run basedpyright                     # type check
 
 CI runs the same checks.
 The version is defined only in `waygap.py` as `__version__`. Run `uv build` to
-build the wheel and source archive. For the internal design, see [ARCHITECTURE.md](ARCHITECTURE.md). To skip
+build the wheel and source archive. For the internal design, see [ARCHITECTURE.md](https://github.com/nabikita3974/wayback-gap-detector/blob/main/ARCHITECTURE.md). To skip
 formatting commits in `git blame`, run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
