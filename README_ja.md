@@ -23,25 +23,17 @@
 
 ## インストール
 
+[uv](https://docs.astral.sh/uv/) か [pipx](https://pipx.pypa.io/) で PyPI からインストールします:
+
 ```bash
-# 1. リポジトリをクローン
-git clone https://github.com/nabikita3974/wayback-gap-detector.git
-cd wayback-gap-detector
-
-# 2. 仮想環境を作成して有効化（推奨）
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS / Linux
-source venv/bin/activate
-
-# 3. ツールと依存関係をインストール
-python -m pip install .
+uv tool install wayback-gap-detector
+# または
+pipx install wayback-gap-detector
 ```
 
-更新するときは、`git pull` の後にもう一度 `python -m pip install .` を実行してください。
+更新するときは `uv tool upgrade wayback-gap-detector` か `pipx upgrade wayback-gap-detector` を実行してください。
 
-uv を使う場合は、`uv sync` で開発用ツールと一緒にインストールされ、`uv run waygap ...` で実行できます。編集可能モードでインストールされるため、更新後に入れ直す必要はありません。
+仮想環境の中で `python -m pip install wayback-gap-detector` を実行してもインストールできます（更新するときは `--upgrade` を付けます）。
 
 ---
 
@@ -50,8 +42,6 @@ uv を使う場合は、`uv sync` で開発用ツールと一緒にインスト�
 ```
 waygap TARGET_URL [OPTIONS]
 ```
-
-チェックアウトしたディレクトリから `python waygap.py ...` で直接実行することもできます。
 
 `TARGET_URL` はCDX APIに渡すワイルドカードURLです（例: `https://example.com/blog/*`）。
 
@@ -149,7 +139,7 @@ CDX応答と手元URLリストの**両辺**を、同一のフラグ設定で [su
 
 ## 開発
 
-開発には [uv](https://docs.astral.sh/uv/) を使用します。`uv sync` で仮想環境（`.venv`）の作成とツールおよび依存関係のインストールが完了します（必要なPythonも自動で用意されます）。
+開発には [uv](https://docs.astral.sh/uv/) を使用します。`uv sync` で仮想環境（`.venv`）の作成とツールおよび依存関係のインストールが完了します（必要なPythonも自動で用意されます）。チェックアウトしたディレクトリからは `uv run waygap ...` でツールを実行できます。
 
 ```bash
 uv sync
