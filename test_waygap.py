@@ -3924,6 +3924,17 @@ class TestVersion(unittest.TestCase):
     def test_user_agent_contains_version(self):
         self.assertIn(f"Wayback-Gap-Detector/{__version__}", USER_AGENT)
 
+    def test_version_output_names_the_program_waygap(self):
+        stdout = io.StringIO()
+        with (
+            patch("sys.argv", ["waygap.py", "--version"]),
+            contextlib.redirect_stdout(stdout),
+        ):
+            with self.assertRaises(SystemExit) as cm:
+                main()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(stdout.getvalue(), f"waygap {__version__}\n")
+
 
 @pytest.mark.parametrize("mode", ["pagination", "fallback", "manual_resume"])
 def test_cache_completion_records_utc_build_time(tmp_path, mode):
