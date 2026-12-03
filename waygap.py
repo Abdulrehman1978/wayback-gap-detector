@@ -1513,6 +1513,9 @@ def scan_input_against_db(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
+        # Without this, Python 3.14+ names the program after how it was launched,
+        # which is "python.exe <path>" for the Windows console-script launcher.
+        prog="waygap",
         description="Wayback Gap Detector - Find URLs that have not been archived",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
