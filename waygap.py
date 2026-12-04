@@ -348,8 +348,7 @@ def _cache_error(path: str, error: sqlite3.Error) -> CacheError:
 def open_db(path: str) -> sqlite3.Connection:
     """Open (and create if needed) the cache database.
 
-    Uses a single-file layout (journal_mode=DELETE, no -wal/-shm sidecars)
-    with WITHOUT ROWID tables for compact point-lookup storage.
+    Uses a single-file layout (journal_mode=DELETE, no -wal/-shm sidecars).
     """
     is_new = not os.path.exists(path) or os.path.getsize(path) == 0
     parent = os.path.dirname(os.path.abspath(path))

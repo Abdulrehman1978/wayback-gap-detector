@@ -3,7 +3,7 @@ Wayback Gap Detector - Unit Tests
 Tests for each feature of waygap.py.
 
 Key expectations are pinned literal strings verified against surt 0.3.1
-with the DNS-free canonicalizer chain (canonicalize_nodns + IA tips).
+with the DNS-free canonicalizer chain (canonicalize_nodns + ia_canonicalize).
 Numeric-shaped hosts are covered explicitly (they are the only place
 where our keys intentionally diverge from surt's gethostbyname_ex path).
 """
