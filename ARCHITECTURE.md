@@ -10,8 +10,8 @@ The cache is a single SQLite `.db` file. Fetching primarily uses pagination in p
 
 There are two key modes:
 
-- **lenient (default)**: surt defaults (including `www`/`wwwN` removal, scheme dropping, and query sorting/lowercasing). CDX queries use `collapse=urlkey`.
-- **strict** (`--no-ignore-www` / `--no-ignore-protocol`): applies `host_massage=False` / `with_scheme=True`. CDX queries use `collapse=original` (folds only consecutive duplicates of the same `original` spelling; distinct variants are kept).
+- **lenient (default)**: surt defaults (including `www`/`wwwN` removal, scheme dropping, path lowercasing, and query sorting/lowercasing). CDX queries use `collapse=urlkey`.
+- **strict** (`--no-ignore-www` / `--no-ignore-protocol` / `--no-ignore-case`): applies `host_massage=False` / `with_scheme=True` / `path_lowercase=False, query_lowercase=False`, respectively. CDX queries use `collapse=original` (folds only consecutive duplicates of the same `original` spelling; distinct variants are kept).
 
 Page-count queries (`showNumPages`) send the same `pageSize` and `collapse` as page fetches.
 

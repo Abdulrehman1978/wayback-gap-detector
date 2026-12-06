@@ -7,7 +7,7 @@ A command-line tool that detects, in one go, which of a large number of URLs on 
 ## Features
 
 - **Check large URL lists**: Fetches the archived URLs for the given domain in bulk through the Wayback Machine CDX API and matches them against your local list. Because it does not query URLs one by one, and matching does not hold the list in memory, it also suits lists of millions or tens of millions of URLs.
-- **Match despite different spellings**: Treats URLs as the same even when they differ in scheme, a leading `www.`, a trailing slash, query order, percent-encoding and so on (you can also choose to distinguish scheme and `www.`).
+- **Match despite different spellings**: Treats URLs as the same even when they differ in scheme, a leading `www.`, a trailing slash, query order, percent-encoding and so on (you can also choose to distinguish scheme, `www.`, and path/query case).
 - **Reuse fetched results**: The fetched list is saved in a cache, so as long as `TARGET_URL` and the settings stay the same, later runs match without querying again, even with a different list. If a fetch stops partway, it can resume where it left off.
 - **Get results as text files**: Writes the unarchived URLs one per line, with the same spelling and order as in your list. Archived URLs can also be written to a separate file.
 
@@ -55,6 +55,8 @@ For a list that spans several domains, split it into one input file per domain a
 | `--no-ignore-protocol` | — | Distinguish `http` from `https` (fetches every variant; can be slower) |
 | `--ignore-www` | enabled | Treat `www.example.com` / `www2.example.com` etc. as equivalent (leading `www`/`wwwN.` removed) |
 | `--no-ignore-www` | — | Distinguish `www.example.com` from `example.com` (fetches every variant; can be slower) |
+| `--ignore-case` | enabled | Ignore case in paths and query names/values (host names are always case-insensitive) |
+| `--no-ignore-case` | — | Preserve path and query case (fetches every variant; can be slower) |
 | `--input FILE` | `urls.txt` | Path to the local URL list file |
 | `--output FILE` | `not_archived.txt` | Output file for unarchived URLs |
 | `--cache FILE` | `archived_cdx.db` | Cache file for CDX results (SQLite) |
@@ -139,15 +141,17 @@ canonicalization family that CDX uses for `urlkey`:
 - `http`/`https` merged (keys are scheme-less)
 - `www.example.com`, `www2.example.com` … have the leading `www`/`wwwN.`
   removed and share the key of `example.com`
-- query params sorted alphabetically and lowercased
+- paths lowercased; query params sorted alphabetically and lowercased
 - percent-encodings decoded (`%7E` → `~`), IDN hosts punycoded (`xn--…`),
   fragments/userinfo stripped, default ports removed
 
-**Strict mode** (`--no-ignore-www` and/or `--no-ignore-protocol`) keeps
-those distinctions instead. It fetches more rows, so it can be slower than
-lenient mode.
+**Strict mode** (any of `--no-ignore-www`, `--no-ignore-protocol`, or
+`--no-ignore-case`) keeps the selected distinctions instead. It fetches more
+rows, so it can be slower than lenient mode.
 Example: with `--no-ignore-www`, `http://www.a.com/p` becomes
 `com,a,www)/p` (by default it is `com,a)/p`).
+With `--no-ignore-case`, `/Page?Q=Value` differs from `/page?q=value`;
+host names remain case-insensitive.
 
 ---
 

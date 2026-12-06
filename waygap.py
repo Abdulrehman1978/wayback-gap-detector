@@ -54,9 +54,10 @@ logger = logging.getLogger(__name__)
 # ========================================
 # Lenient defaults mirror surt's own defaults == the CDX urlkey world:
 # www/wwwN host massage is ON, the scheme disappears from keys, and
-# query params are sorted and lowercased.
+# paths and queries are lowercased, and query params are sorted.
 IGNORE_PROTOCOL = True
 IGNORE_WWW = True
+IGNORE_CASE = True
 TARGET_URL_FILE = "urls.txt"
 OUTPUT_FILE = "not_archived.txt"
 CACHE_FILE = "archived_cdx.db"
@@ -179,7 +180,7 @@ class _FetchCancelled(Exception):
 # ========================================
 # CDX-comparable keys are produced with the `surt` package, whose default
 # canonicalizer is the same family the CDX server itself uses for `urlkey`.
-# Lenient mode (both of --ignore-protocol/--ignore-www enabled) therefore
+# Lenient mode therefore
 # passes surt's own defaults. Both sides (CDX `original` rows and local
 # input URLs) are normalized with the exact same settings, so matching
 # never depends on CDX-side urlkey strings.
@@ -281,13 +282,16 @@ def _surt_key(text: str, **opts: Any) -> str:
     return cast(str, surt(text, canonicalizer=KEY_CANONICALIZER, **opts))
 
 
-def build_key_opts(ignore_protocol: bool, ignore_www: bool) -> dict[str, Any]:
+def build_key_opts(
+    ignore_protocol: bool, ignore_www: bool, ignore_case: bool = True
+) -> dict[str, Any]:
     """Build the surt() options for one run.
 
-    With both defaults (True/True) this is empty == surt defaults ==
+    With all defaults enabled this is empty == surt defaults ==
     CDX urlkey semantics. --no-ignore-www keeps www/wwwN variants
     (host_massage=False); --no-ignore-protocol keeps the scheme in the
-    key (with_scheme=True). Any non-empty opts activates strict mode
+    key (with_scheme=True); --no-ignore-case preserves path and query case.
+    Any non-empty opts activates strict mode
     (collapse=original instead of urlkey).
     """
     opts: dict[str, Any] = {}
@@ -295,6 +299,9 @@ def build_key_opts(ignore_protocol: bool, ignore_www: bool) -> dict[str, Any]:
         opts["host_massage"] = False
     if not ignore_protocol:
         opts["with_scheme"] = True
+    if not ignore_case:
+        opts["path_lowercase"] = False
+        opts["query_lowercase"] = False
     return opts
 
 
@@ -1604,6 +1611,20 @@ examples:
     )
 
     parser.add_argument(
+        "--ignore-case",
+        dest="ignore_case",
+        action="store_true",
+        default=IGNORE_CASE,
+        help="treat path and query case variants as equivalent (default: enabled)",
+    )
+    parser.add_argument(
+        "--no-ignore-case",
+        dest="ignore_case",
+        action="store_false",
+        help="distinguish path and query case (host names remain case-insensitive)",
+    )
+
+    parser.add_argument(
         "--input",
         dest="input_file",
         default=TARGET_URL_FILE,
@@ -1728,7 +1749,9 @@ examples:
             cache_file = temp_db
             logger.info("Cache disabled (--no-cache): using temporary database")
 
-        key_opts = build_key_opts(args.ignore_protocol, args.ignore_www)
+        key_opts = build_key_opts(
+            args.ignore_protocol, args.ignore_www, args.ignore_case
+        )
 
         db_path = ensure_archived_db(
             args.target_url,

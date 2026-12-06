@@ -4370,3 +4370,137 @@ def test_resumekey_interrupt_does_not_hint_after_checkpoint_write_failure(
     with sqlite3.connect(cache) as conn:
         assert "resume_key" not in read_meta(conn)
         assert read_meta(conn)["completed"] == "0"
+
+
+@pytest.mark.parametrize("ignore_protocol", [True, False])
+@pytest.mark.parametrize("ignore_www", [True, False])
+def test_case_sensitive_keys_preserve_paths_queries_and_other_controls(
+    ignore_protocol, ignore_www
+):
+    opts = build_key_opts(ignore_protocol, ignore_www, ignore_case=False)
+    assert opts["path_lowercase"] is False
+    assert opts["query_lowercase"] is False
+    original = "https://www.example.com/Page?Q=Value&b=2"
+    key = normalize_key(original, opts)
+    for different in (
+        "https://www.example.com/page?Q=Value&b=2",
+        "https://www.example.com/Page?q=Value&b=2",
+        "https://www.example.com/Page?Q=value&b=2",
+    ):
+        assert key != normalize_key(different, opts)
+    assert key == normalize_key("HTTPS://WWW.EXAMPLE.COM/%50age?b=2&Q=Value", opts)
+    assert (
+        key == normalize_key(original.replace("https:", "http:"), opts)
+    ) is ignore_protocol
+    assert (key == normalize_key(original.replace("www.", ""), opts)) is ignore_www
+    assert build_key_opts(
+        ignore_protocol, ignore_www, ignore_case=True
+    ) == build_key_opts(ignore_protocol, ignore_www)
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize(
+    "options, sensitive",
+    [
+        ([], False),
+        (["--ignore-case"], False),
+        (["--no-ignore-case"], True),
+        (["--no-ignore-case", "--ignore-case"], False),
+    ],
+)
+def test_cli_case_matching_cache_profile_and_fetch_collapse(
+    tmp_path, monkeypatch, fallback, options, sensitive
+):
+    source = tmp_path / "input.txt"
+    output = tmp_path / "missing.txt"
+    cache = tmp_path / "cache.db"
+    archived = "https://example.com/Page?Q=Value"
+    missing = ["https://example.com/page?Q=Value", "https://example.com/Page?Q=value"]
+    source.write_text("\n".join([archived, *missing]) + "\n", encoding="utf-8")
+    requests_seen = []
+
+    def request(_session, _url, params, _headers, **_kwargs):
+        requests_seen.append(dict(params))
+        if "showNumPages" in params:
+            return _json_response(0 if fallback else 1)
+        return _json_response([["original"], [archived]])
+
+    argv = [
+        "waygap",
+        TARGET,
+        "--input",
+        str(source),
+        "--output",
+        str(output),
+        "--cache",
+        str(cache),
+        "--workers",
+        "1",
+    ]
+    monkeypatch.setattr(waygap, "_get_with_retries", request)
+    # Seed a default-profile cache first: default options must reuse it, whereas
+    # case-sensitive matching must refetch original spellings rather than mix keys.
+    monkeypatch.setattr("sys.argv", argv)
+    assert main() == 0
+    requests_seen.clear()
+    monkeypatch.setattr("sys.argv", argv + options)
+    assert main() == 0
+    assert output.read_text(encoding="utf-8").splitlines() == (
+        missing if sensitive else []
+    )
+    assert bool(requests_seen) is sensitive
+    if sensitive:
+        assert all(p["collapse"] == "original" for p in requests_seen)
+    with contextlib.closing(sqlite3.connect(cache)) as conn:
+        assert read_meta(conn)["key_profile"] == (
+            "surt:path_lowercase=False,query_lowercase=False"
+            if sensitive
+            else "surt-default"
+        )
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        conn.execute("SELECT 1")
+    if sensitive:
+        requests_seen.clear()
+        monkeypatch.setattr("sys.argv", argv)
+        assert main() == 0
+        assert requests_seen and all(p["collapse"] == "urlkey" for p in requests_seen)
+        assert output.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize("matching_profile", [False, True])
+def test_case_sensitive_manual_resume_requires_matching_profile(
+    tmp_path, monkeypatch, matching_profile
+):
+    cache = str(tmp_path / "cache.db")
+    opts = build_key_opts(True, True, ignore_case=False)
+    conn = open_db(cache)
+    write_meta(
+        conn,
+        {
+            **expected_meta(TARGET, opts if matching_profile else {}, None),
+            "completed": "0",
+            "mode": "resumekey",
+            "resumekey_v": RESUMEKEY_FETCH_VERSION,
+            "resume_key": "KEY1",
+        },
+    )
+    conn.close()
+    requests_seen = []
+
+    def request(_session, _url, params, _headers, **_kwargs):
+        requests_seen.append(dict(params))
+        return _json_response([["https://example.com/Page"]])
+
+    monkeypatch.setattr(waygap, "_get_with_retries", request)
+    if not matching_profile:
+        with pytest.raises(CacheError):
+            ensure_archived_db(TARGET, cache, key_opts=opts, initial_resume_key="KEY1")
+        assert requests_seen == []
+    else:
+        ensure_archived_db(TARGET, cache, key_opts=opts, initial_resume_key="KEY1")
+        assert requests_seen[0]["resumeKey"] == "KEY1"
+        assert requests_seen[0]["collapse"] == "original"
+        with contextlib.closing(sqlite3.connect(cache)) as conn:
+            assert conn.execute("SELECT key FROM archived").fetchall() == [
+                ("com,example)/Page",)
+            ]
