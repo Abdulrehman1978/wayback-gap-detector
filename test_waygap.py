@@ -4451,12 +4451,14 @@ def test_cli_case_matching_cache_profile_and_fetch_collapse(
     assert bool(requests_seen) is sensitive
     if sensitive:
         assert all(p["collapse"] == "original" for p in requests_seen)
-    with sqlite3.connect(cache) as conn:
+    with contextlib.closing(sqlite3.connect(cache)) as conn:
         assert read_meta(conn)["key_profile"] == (
             "surt:path_lowercase=False,query_lowercase=False"
             if sensitive
             else "surt-default"
         )
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        conn.execute("SELECT 1")
     if sensitive:
         requests_seen.clear()
         monkeypatch.setattr("sys.argv", argv)
@@ -4498,7 +4500,7 @@ def test_case_sensitive_manual_resume_requires_matching_profile(
         ensure_archived_db(TARGET, cache, key_opts=opts, initial_resume_key="KEY1")
         assert requests_seen[0]["resumeKey"] == "KEY1"
         assert requests_seen[0]["collapse"] == "original"
-        with sqlite3.connect(cache) as conn:
+        with contextlib.closing(sqlite3.connect(cache)) as conn:
             assert conn.execute("SELECT key FROM archived").fetchall() == [
                 ("com,example)/Page",)
             ]

@@ -180,7 +180,7 @@ class _FetchCancelled(Exception):
 # ========================================
 # CDX-comparable keys are produced with the `surt` package, whose default
 # canonicalizer is the same family the CDX server itself uses for `urlkey`.
-# Lenient mode (both of --ignore-protocol/--ignore-www enabled) therefore
+# Lenient mode therefore
 # passes surt's own defaults. Both sides (CDX `original` rows and local
 # input URLs) are normalized with the exact same settings, so matching
 # never depends on CDX-side urlkey strings.
