@@ -4504,3 +4504,82 @@ def test_case_sensitive_manual_resume_requires_matching_profile(
             assert conn.execute("SELECT key FROM archived").fetchall() == [
                 ("com,example)/Page",)
             ]
+
+
+@pytest.mark.parametrize("mode", ["resumekey", "pagination", "matching"])
+@pytest.mark.parametrize("fail", [False, True])
+def test_progress_warnings_redraw_bar_and_restore_logging(
+    tmp_path, monkeypatch, mode, fail
+):
+    import sys
+
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", stream)
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    log_file = tmp_path / "warnings.log"
+    file_handler = logging.FileHandler(log_file, encoding="utf-8")
+    handlers = [handler, file_handler]
+    monkeypatch.setattr(logging.root, "handlers", handlers)
+    snapshots = []
+    warning_threads = []
+    normalize = waygap._try_normalize_key
+
+    def observe_warning(*args, **kwargs):
+        result = normalize(*args, **kwargs)
+        if args[0] == BAD_PORT_URL:
+            assert file_handler in logging.root.handlers
+            snapshots.append(stream.getvalue())
+            warning_threads.append(threading.get_ident())
+            if fail:
+                raise RuntimeError("stop after warning")
+        return result
+
+    monkeypatch.setattr(waygap, "_try_normalize_key", observe_warning)
+
+    def route(url, params=None, **kwargs):
+        params = params or {}
+        if "showNumPages" in params:
+            return (
+                _no_pagination_response() if mode == "resumekey" else _json_response(1)
+            )
+        return _json_response([["original"], [BAD_PORT_URL], ["http://example.com/a"]])
+
+    cache = str(tmp_path / "cache.db")
+    input_file = tmp_path / "input.txt"
+    if mode == "matching":
+        open_db(cache).close()
+        input_file.write_text(BAD_PORT_URL + "\n", encoding="utf-8")
+
+    with patch("requests.Session") as session, _join_new_threads():
+        session.return_value.get.side_effect = route
+        expected_error = (
+            pytest.raises(RuntimeError, match="stop after warning")
+            if fail
+            else contextlib.nullcontext()
+        )
+        with expected_error:
+            if mode == "matching":
+                assert scan_input_against_db(str(input_file), cache) == (1, 1, 0)
+            else:
+                ensure_archived_db(TARGET, cache, workers=2)
+
+    assert logging.root.handlers is handlers
+    assert len(snapshots) == 1
+    snapshot = snapshots[0]
+    warning_lines = [line for line in snapshot.splitlines() if "WARNING:" in line]
+    assert len(warning_lines) == 1
+    assert warning_lines[0].startswith("WARNING: Cannot parse URL")
+    assert repr(BAD_PORT_URL) in warning_lines[0]
+    description = {
+        "resumekey": "Fetching (resumeKey)",
+        "pagination": "Fetching pages",
+        "matching": "Checking URLs",
+    }[mode]
+    assert snapshot.rsplit("\r", 1)[-1].startswith(description + ":")
+    assert snapshot.endswith("\n") is False
+    assert (warning_threads[0] != threading.get_ident()) == (mode == "pagination")
+    assert log_file.read_text(encoding="utf-8").count("Cannot parse URL") == 1
+    assert description not in log_file.read_text(encoding="utf-8")
+    handler.close()
+    file_handler.close()

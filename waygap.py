@@ -43,6 +43,7 @@ from surt.GoogleURLCanonicalizer import (
 from surt.IAURLCanonicalizer import canonicalize as ia_canonicalize
 from surt.surt import CompositeCanonicalizer
 from tqdm import tqdm
+from tqdm.contrib.logging import logging_redirect_tqdm
 from urllib3.exceptions import InvalidHeader
 from urllib3.util import Retry
 
@@ -1191,7 +1192,7 @@ def _store_resumekey_rows(
     inserted = 0
     batch: list[str] = []
     rows_stored = False
-    with tqdm(desc="Fetching (resumeKey)", unit="rec") as bar:
+    with logging_redirect_tqdm(), tqdm(desc="Fetching (resumeKey)", unit="rec") as bar:
         try:
             try:
                 for row in rows:
@@ -1429,7 +1430,10 @@ def ensure_archived_db(
         held: list[int] = []
         restart_stored = False
         archived_count = count_archived(conn)
-        with tqdm(total=len(pending), desc="Fetching pages", unit="page") as bar:
+        with (
+            logging_redirect_tqdm(),
+            tqdm(total=len(pending), desc="Fetching pages", unit="page") as bar,
+        ):
             for page, keys in _fetch_pages_parallel(
                 target_url,
                 pending,
@@ -1538,7 +1542,10 @@ def scan_input_against_db(
                 batch.clear()
 
             with open(input_file, encoding="utf-8-sig") as f:
-                with tqdm(total=total_lines, desc="Checking URLs", unit="url") as bar:
+                with (
+                    logging_redirect_tqdm(),
+                    tqdm(total=total_lines, desc="Checking URLs", unit="url") as bar,
+                ):
                     for line_no, line in enumerate(f, start=1):
                         original_url = line.strip()
                         if not original_url:
