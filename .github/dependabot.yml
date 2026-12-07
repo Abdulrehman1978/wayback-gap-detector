@@ -11,3 +11,22 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: "all"
+    # Keep the lower bounds in pyproject.toml. Not "lockfile-only", which
+    # would never propose a new surt because it is pinned with "==".
+    versioning-strategy: "increase-if-necessary"
+    commit-message:
+      prefix: "build"
+    groups:
+      python:
+        patterns: ["*"]
+        # surt affects results, so it gets its own pull request.
+        exclude-patterns: ["surt"]
