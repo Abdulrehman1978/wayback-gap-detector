@@ -83,6 +83,7 @@ flowchart TD
 | `_wait_after_5xx` | Waits before resending after a 5xx for `_get_with_retries` |
 | `_cdx_params` | Builds request parameters shared by both fetch paths |
 | `_split_resume_key` | Splits a trailing resumeKey off the raw response |
+| `_backdate_resume_key` | Rebuilds a resumeKey one second earlier so that the server also returns the row the key names |
 | `_strip_header` | Removes the header row (`urlkey`/`original`) at the start of a chunk |
 | `_get_with_retries` | GET with retries |
 | `get_num_pages` | Fetches the total page count via `showNumPages` |
@@ -132,3 +133,11 @@ Resuming retries the interrupted response, so any rows not yet processed are
 fetched again; cached keys deduplicate the rows already stored. A checkpoint
 is never advanced to a response's next key while that response is still being
 processed.
+
+### Sending a resumeKey
+
+The CDX server starts the next response after the row a resumeKey names, so
+`fetch_resumekey_rows` sends each recognized key moved one second earlier by
+`_backdate_resume_key`. Only the request carries the moved key: the saved
+checkpoint and the logged `--resume-key` keep the server's key, and a manual
+resume moves the saved key when it sends it.

@@ -14,6 +14,7 @@ resumeKey sequential fetch as fallback.
 """
 
 import argparse
+import base64
 import concurrent.futures
 import logging
 import os
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -74,10 +76,11 @@ USER_AGENT = f"Wayback-Gap-Detector/{__version__} (https://github.com/nabikita39
 DB_SCHEMA_VERSION = "1"
 # Written to meta["resumekey_v"] when a resumeKey fallback fetch starts from
 # the beginning. Earlier versions could mark an incomplete resumeKey cache
-# as completed (including after an unchecked manual resume), so older
-# completed resumeKey caches are fetched again.
+# as completed (including after an unchecked manual resume), and versions
+# up to 3 dropped the row each resumeKey names at --limit response
+# boundaries, so older completed resumeKey caches are fetched again.
 # Not part of expected_meta(): pagination caches are not affected.
-RESUMEKEY_FETCH_VERSION = "3"
+RESUMEKEY_FETCH_VERSION = "4"
 LOOKUP_BATCH_SIZE = 500
 INSERT_CHUNK_SIZE = 10000
 
@@ -131,9 +134,10 @@ class CDXAPIError(WaybackGapDetectorError):
 class ResumeKeyRequestError(CDXAPIError):
     """A failed request in the sequential resumeKey fetch.
 
-    resume_key is the key of the failed request (None for the first request
-    of a fetch from the beginning). The caller logs it as the key to resume
-    from once the rows before it are stored.
+    resume_key is the server's key for the failed request, not the backdated
+    key that was sent (None for the first request of a fetch from the
+    beginning). The caller saves and logs it as the key to resume from once
+    the rows before it are stored.
     """
 
     def __init__(self, message: str, resume_key: str | None) -> None:
@@ -613,6 +617,26 @@ def _split_resume_key(data: list) -> tuple[list, str | None]:
     return data, None
 
 
+def _backdate_resume_key(resume_key: str) -> str | None:
+    """Rebuild a resumeKey with its timestamp one second earlier.
+
+    The server's keys are zlib-compressed "<urlkey> <14-digit timestamp>" in
+    URL-safe base64 without padding (undocumented; seen on 2026-12-06).
+    Returns None for a key not in that format.
+    """
+    try:
+        packed = base64.urlsafe_b64decode(resume_key + "=" * (-len(resume_key) % 4))
+        urlkey, timestamp = zlib.decompress(packed).split(b" ")
+        if len(timestamp) != 14 or not timestamp.isdigit():
+            return None
+        moved = datetime.strptime(timestamp.decode(), "%Y%m%d%H%M%S")
+        moved -= timedelta(seconds=1)
+    except (ValueError, OverflowError, zlib.error):
+        return None
+    text = urlkey + b" " + moved.strftime("%Y%m%d%H%M%S").encode()
+    return base64.urlsafe_b64encode(zlib.compress(text)).decode().rstrip("=")
+
+
 def _strip_header(data: list) -> list:
     if data and isinstance(data[0], list) and data[0]:
         if data[0][0] in ("urlkey", "original"):
@@ -1026,7 +1050,17 @@ def fetch_resumekey_rows(
                     "The fetch was aborted; retry later with --refresh."
                 )
             seen_request_keys.add(resume_key)
-            params["resumeKey"] = resume_key
+            # The server starts the next response after the row the key names
+            # (seen with --limit on zlib.net/* on 2026-12-06), so the key sent
+            # is one second earlier. Saved and logged keys stay the server's.
+            sent_key = _backdate_resume_key(resume_key)
+            if sent_key is None:
+                logger.warning(
+                    f"resumeKey format not recognized: {resume_key}. "
+                    "Sending it unchanged, so the row it names may be missing."
+                )
+                sent_key = resume_key
+            params["resumeKey"] = sent_key
 
         if progress is not None:
             progress.resume_key = resume_key
