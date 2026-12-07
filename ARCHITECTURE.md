@@ -137,7 +137,7 @@ processed.
 ### Sending a resumeKey
 
 The CDX server starts the next response after the row a resumeKey names, so
-`fetch_resumekey_rows` sends each key moved one second earlier by
+`fetch_resumekey_rows` sends each recognized key moved one second earlier by
 `_backdate_resume_key`. Only the request carries the moved key: the saved
 checkpoint and the logged `--resume-key` keep the server's key, and a manual
 resume moves the saved key when it sends it.
