@@ -5,7 +5,7 @@
 A CLI tool that compares a local URL list against Wayback Machine CDX API responses to find URLs that have not been archived.
 It is distributed as a Python package that installs the `waygap` command.
 Matching uses [surt](https://github.com/internetarchive/surt) keys, applied with identical settings to both the CDX `original` rows and the local URLs, and compares keys directly.
-Only the `original` column is fetched from CDX (`fl=original`).
+Pagination fetches the `original` column with the server-side HTTP 200 filter and collapse setting. The sequential resumeKey fallback fetches unfiltered `original,statuscode` rows and keeps HTTP 200 rows locally so sparse filtered results cannot hit the server's scan cap before reaching the requested chunk size.
 The cache is a single SQLite `.db` file. Fetching primarily uses pagination in parallel, falling back to sequential resumeKey fetches only when pagination is unavailable.
 
 There are two key modes:
@@ -13,7 +13,7 @@ There are two key modes:
 - **lenient (default)**: surt defaults (including `www`/`wwwN` removal, scheme dropping, path lowercasing, and query sorting/lowercasing). CDX queries use `collapse=urlkey`.
 - **strict** (`--no-ignore-www` / `--no-ignore-protocol` / `--no-ignore-case`): applies `host_massage=False` / `with_scheme=True` / `path_lowercase=False, query_lowercase=False`, respectively. CDX queries use `collapse=original` (folds only consecutive duplicates of the same `original` spelling; distinct variants are kept).
 
-Page-count queries (`showNumPages`) send the same `pageSize` and `collapse` as page fetches.
+Page-count queries (`showNumPages`) send the same `pageSize` and `collapse` as page fetches. The resumeKey fallback applies `limit` to raw capture rows, filters to HTTP 200 locally, and relies on the SQLite key set to deduplicate captures.
 
 ## Data flow
 

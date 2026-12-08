@@ -80,7 +80,7 @@ DB_SCHEMA_VERSION = "1"
 # up to 3 dropped the row each resumeKey names at --limit response
 # boundaries, so older completed resumeKey caches are fetched again.
 # Not part of expected_meta(): pagination caches are not affected.
-RESUMEKEY_FETCH_VERSION = "4"
+RESUMEKEY_FETCH_VERSION = "5"
 LOOKUP_BATCH_SIZE = 500
 INSERT_CHUNK_SIZE = 10000
 
@@ -94,6 +94,7 @@ CDX_COLLAPSE_STRICT = "original"
 # The `timestamp` column may be added in a future schema version
 # if time-based features are ever needed.
 CDX_FL = "original"
+RESUMEKEY_FL = "original,statuscode"
 # Minimum seconds between the starts of two CDX requests, shared by all
 # threads. The CDX search API has a hard limit of 30 requests per minute;
 # 2.5 s is 24 per minute, 80% of it, as the `wayback` library (v0.5.1,
@@ -937,6 +938,8 @@ def _cdx_params(
     resume_key: str | None = None,
     limit: int | None = None,
     collapse: str | None = None,
+    status_filter: str | None = CDX_FILTER,
+    fields: str = CDX_FL,
 ) -> dict[str, Any]:
     """CDX request parameters shared by both fetch paths.
 
@@ -946,10 +949,11 @@ def _cdx_params(
     params: dict[str, Any] = {
         "url": target_url,
         "output": "json",
-        "filter": CDX_FILTER,
-        "fl": CDX_FL,
+        "fl": fields,
         "showResumeKey": "true",
     }
+    if status_filter is not None:
+        params["filter"] = status_filter
     if page is not None:
         params["page"] = page
     if page_size is not None:
@@ -1035,7 +1039,17 @@ def fetch_resumekey_rows(
     ResumeKeyRequestError, which carries the key to resume from.
     """
     api_url = "https://web.archive.org/cdx/search/cdx"
-    params = _cdx_params(target_url, limit=limit, collapse=collapse)
+    # In fallback mode, count unfiltered capture rows toward `limit`. The CDX
+    # server can silently stop scanning after about 1,600 pages even when
+    # status filtering or collapse leaves fewer than `limit` rows to return.
+    # Filtering status and deduplicating URL keys locally preserves results.
+    params = _cdx_params(
+        target_url,
+        limit=limit,
+        collapse=None,
+        status_filter=None,
+        fields=RESUMEKEY_FL,
+    )
     resume_key = initial_resume_key
     seen_request_keys: set[str] = set()
     seen_response_keys: set[str] = set()
@@ -1087,7 +1101,13 @@ def fetch_resumekey_rows(
         data = _strip_header(data)
 
         valid = [r for r in data if isinstance(r, list) and r]
-        yield from valid
+        for row in valid:
+            if len(row) < 2 or not isinstance(row[1], str):
+                raise CDXAPIError(
+                    "CDX API returned a resumeKey row without a statuscode"
+                )
+            if row[1] == "200":
+                yield row
         if not new_key:
             return
         # A chunk may carry a resumeKey but no data rows; keep following it

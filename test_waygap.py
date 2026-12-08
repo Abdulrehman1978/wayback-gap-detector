@@ -90,6 +90,23 @@ def _json_response(payload):
     return m
 
 
+def _resumekey_json_response(payload):
+    """Model rows returned by the unfiltered resumeKey request."""
+    if not isinstance(payload, list) or not payload or payload[0] != ["original"]:
+        return _json_response(payload)
+    converted = [["original", "statuscode"]]
+    after_separator = False
+    for row in payload[1:]:
+        if row == []:
+            after_separator = True
+            converted.append(row)
+        elif not after_separator and isinstance(row, list) and len(row) == 1:
+            converted.append([row[0], "200"])
+        else:
+            converted.append(row)
+    return _json_response(converted)
+
+
 def _status_response(status, headers=None):
     """Build a mocked requests.Response with an empty body and `status`."""
     m = MagicMock()
@@ -992,7 +1009,9 @@ class TestCdxRateLimit429(unittest.TestCase):
     ):
         mock_session = mock_session_cls.return_value
         mock_session.get.side_effect = [
-            _json_response([["original"], ["http://a.example/"], [], ["KEY1"]])
+            _resumekey_json_response(
+                [["original"], ["http://a.example/"], [], ["KEY1"]]
+            )
         ] + [_status_response(429)] * 4
 
         with (
@@ -1391,9 +1410,11 @@ class TestCdx5xxRetry(unittest.TestCase):
     ):
         mock_session = mock_session_cls.return_value
         mock_session.get.side_effect = [
-            _json_response([["original"], ["http://a.example/"], [], ["KEY1"]]),
+            _resumekey_json_response(
+                [["original"], ["http://a.example/"], [], ["KEY1"]]
+            ),
             _status_response(503, {"Retry-After": "241"}),
-            _json_response([["original"]]),
+            _resumekey_json_response([["original"]]),
         ]
 
         with (
@@ -1676,11 +1697,56 @@ class TestFetchResumeKeyRows(unittest.TestCase):
     """Tests for resumeKey detection in the sequential fallback fetch."""
 
     @patch("requests.Session")
+    def test_unfiltered_capture_rows_count_toward_limit(self, mock_session_cls):
+        mock_session = mock_session_cls.return_value
+        mock_session.get.side_effect = [
+            _json_response(
+                [
+                    ["original", "statuscode"],
+                    ["http://missing.example/", "404"],
+                    ["http://present.example/", "200"],
+                    [],
+                    ["KEY1"],
+                ]
+            ),
+            _json_response(
+                [
+                    ["original", "statuscode"],
+                    ["http://also-missing.example/", "503"],
+                    ["http://next.example/", "200"],
+                ]
+            ),
+        ]
+
+        rows, _ = _drain(
+            fetch_resumekey_rows(
+                "http://example.com/*", None, 2, None, mock_session, {}
+            )
+        )
+
+        self.assertEqual(
+            rows,
+            [
+                ["http://present.example/", "200"],
+                ["http://next.example/", "200"],
+            ],
+        )
+        requests = [call.kwargs["params"] for call in mock_session.get.call_args_list]
+        self.assertEqual(len(requests), 2)
+        self.assertTrue(all(p["limit"] == 2 for p in requests))
+        self.assertTrue(all(p["fl"] == "original,statuscode" for p in requests))
+        self.assertTrue(
+            all("filter" not in p and "collapse" not in p for p in requests)
+        )
+
+    @patch("requests.Session")
     def test_separator_key_is_followed(self, mock_session_cls):
         mock_session = mock_session_cls.return_value
         mock_session.get.side_effect = [
-            _json_response([["original"], ["http://a.example/"], [], ["KEY1"]]),
-            _json_response([["original"], ["http://b.example/"]]),
+            _json_response(
+                [["original", "statuscode"], ["http://a.example/", "200"], [], ["KEY1"]]
+            ),
+            _json_response([["original", "statuscode"], ["http://b.example/", "200"]]),
         ]
 
         rows, last_key = _drain(
@@ -1689,17 +1755,27 @@ class TestFetchResumeKeyRows(unittest.TestCase):
             )
         )
 
-        self.assertEqual(rows, [["http://a.example/"], ["http://b.example/"]])
+        self.assertEqual(
+            rows,
+            [["http://a.example/", "200"], ["http://b.example/", "200"]],
+        )
         self.assertIsNone(last_key)
         self.assertEqual(mock_session.get.call_count, 2)
         second_params = mock_session.get.call_args_list[1].kwargs["params"]
         self.assertEqual(second_params.get("resumeKey"), "KEY1")
+        self.assertEqual(second_params["fl"], "original,statuscode")
+        self.assertNotIn("filter", second_params)
+        self.assertNotIn("collapse", second_params)
 
     @patch("requests.Session")
     def test_trailing_non_url_row_is_kept(self, mock_session_cls):
         mock_session = mock_session_cls.return_value
         mock_session.get.return_value = _json_response(
-            [["original"], ["http://a.example/"], ["dns:a.example"]]
+            [
+                ["original", "statuscode"],
+                ["http://a.example/", "200"],
+                ["dns:a.example", "200"],
+            ]
         )
 
         rows, last_key = _drain(
@@ -1708,14 +1784,17 @@ class TestFetchResumeKeyRows(unittest.TestCase):
             )
         )
 
-        self.assertEqual(rows, [["http://a.example/"], ["dns:a.example"]])
+        self.assertEqual(
+            rows,
+            [["http://a.example/", "200"], ["dns:a.example", "200"]],
+        )
         self.assertIsNone(last_key)
         self.assertEqual(mock_session.get.call_count, 1)
 
     @patch("requests.Session")
     def test_header_only_response_is_a_normal_end(self, mock_session_cls):
         mock_session = mock_session_cls.return_value
-        mock_session.get.return_value = _json_response([["original"]])
+        mock_session.get.return_value = _json_response([["original", "statuscode"]])
 
         rows, last_key = _drain(
             fetch_resumekey_rows(
@@ -1732,12 +1811,12 @@ class TestFetchResumeKeyRows(unittest.TestCase):
         mock_session = mock_session_cls.return_value
         mock_session.get.return_value = _json_response(
             [
-                ["original"],
+                ["original", "statuscode"],
                 {"bad": "row"},
-                ["http://a.example/"],
+                ["http://a.example/", "200"],
                 [],
                 "invalid_string",
-                ["https://b.example/"],
+                ["https://b.example/", "404"],
             ]
         )
 
@@ -1747,15 +1826,19 @@ class TestFetchResumeKeyRows(unittest.TestCase):
             )
         )
 
-        self.assertEqual(rows, [["http://a.example/"], ["https://b.example/"]])
+        self.assertEqual(rows, [["http://a.example/", "200"]])
         self.assertIsNone(last_key)
 
     @patch("requests.Session")
     def test_repeated_response_key_raises(self, mock_session_cls):
         mock_session = mock_session_cls.return_value
         mock_session.get.side_effect = [
-            _json_response([["original"], ["http://a.example/"], [], ["KEY1"]]),
-            _json_response([["original"], ["http://b.example/"], [], ["KEY1"]]),
+            _json_response(
+                [["original", "statuscode"], ["http://a.example/", "200"], [], ["KEY1"]]
+            ),
+            _json_response(
+                [["original", "statuscode"], ["http://b.example/", "200"], [], ["KEY1"]]
+            ),
         ]
 
         with self.assertRaises(CDXAPIError):
@@ -1769,7 +1852,7 @@ class TestFetchResumeKeyRows(unittest.TestCase):
     def test_request_side_cycle_raises(self, mock_session_cls):
         mock_session = mock_session_cls.return_value
         mock_session.get.return_value = _json_response(
-            [["original"], ["http://a.example/"], [], ["KEY0"]]
+            [["original", "statuscode"], ["http://a.example/", "200"], [], ["KEY0"]]
         )
 
         with self.assertRaises(CDXAPIError):
@@ -1784,9 +1867,11 @@ class TestFetchResumeKeyRows(unittest.TestCase):
     def test_key_without_rows_is_followed(self, mock_session_cls):
         mock_session = mock_session_cls.return_value
         mock_session.get.side_effect = [
-            _json_response([["original"], ["http://a.example/"], [], ["KEY1"]]),
-            _json_response([["original"], [], ["KEY2"]]),
-            _json_response([["original"], ["http://c.example/"]]),
+            _json_response(
+                [["original", "statuscode"], ["http://a.example/", "200"], [], ["KEY1"]]
+            ),
+            _json_response([["original", "statuscode"], [], ["KEY2"]]),
+            _json_response([["original", "statuscode"], ["http://c.example/", "200"]]),
         ]
 
         rows, _ = _drain(
@@ -1795,7 +1880,10 @@ class TestFetchResumeKeyRows(unittest.TestCase):
             )
         )
 
-        self.assertEqual(rows, [["http://a.example/"], ["http://c.example/"]])
+        self.assertEqual(
+            rows,
+            [["http://a.example/", "200"], ["http://c.example/", "200"]],
+        )
         self.assertEqual(mock_session.get.call_count, 3)
 
 
@@ -1883,7 +1971,15 @@ class _ResumeKeyCdx:
                 len(self.rows),
             )
         end = start + params["limit"]
-        payload = [["original"], *([row[2]] for row in self.rows[start:end])]
+        include_status = "statuscode" in params.get("fl", "")
+        header = ["original", "statuscode"] if include_status else ["original"]
+        payload = [
+            header,
+            *(
+                [row[2], "200"] if include_status else [row[2]]
+                for row in self.rows[start:end]
+            ),
+        ]
         if end < len(self.rows):
             payload += [[], [self.key_for(end)]]
         return _json_response(payload)
@@ -1956,10 +2052,12 @@ class TestResumeKeyCache(unittest.TestCase):
             if "showNumPages" in params:
                 return _no_pagination_response()
             if params.get("resumeKey") is None:
-                return _json_response(
+                return _resumekey_json_response(
                     [["original"], ["http://a.example/"], [], ["KEY1"]]
                 )
-            return _json_response([["original"], ["http://b.example/"], [], ["KEY1"]])
+            return _resumekey_json_response(
+                [["original"], ["http://b.example/"], [], ["KEY1"]]
+            )
 
         mock_session_cls.return_value.get.side_effect = _route
 
@@ -1979,13 +2077,13 @@ class TestResumeKeyCache(unittest.TestCase):
                 return _no_pagination_response()
             key = params.get("resumeKey")
             if key is None:
-                return _json_response(
+                return _resumekey_json_response(
                     [["original"], ["http://a.example/"], [], ["KEY1"]]
                 )
             if key == "KEY1":
-                return _json_response([["original"], [], ["KEY2"]])
+                return _resumekey_json_response([["original"], [], ["KEY2"]])
             if key == "KEY2":
-                return _json_response([["original"], ["http://c.example/"]])
+                return _resumekey_json_response([["original"], ["http://c.example/"]])
             raise AssertionError(f"unexpected params: {params}")
 
         mock_session_cls.return_value.get.side_effect = _route
@@ -2002,7 +2100,7 @@ class TestResumeKeyCache(unittest.TestCase):
     @patch("requests.Session")
     def test_resume_key_cycle_leaves_cache_incomplete(self, mock_session_cls):
         self._make_cache(urls=["http://a.example/"], resume_key="KEY1", marked=True)
-        mock_session_cls.return_value.get.return_value = _json_response(
+        mock_session_cls.return_value.get.return_value = _resumekey_json_response(
             [["original"], ["http://b.example/"], [], ["KEY1"]]
         )
 
@@ -2021,7 +2119,7 @@ class TestResumeKeyCache(unittest.TestCase):
             if "showNumPages" in params:
                 return _no_pagination_response()
             if params.get("resumeKey") is None:
-                return _json_response(
+                return _resumekey_json_response(
                     [["original"], ["http://a.example/"], [], ["KEY1"]]
                 )
             raise requests.exceptions.ConnectionError("down")
@@ -2039,7 +2137,7 @@ class TestResumeKeyCache(unittest.TestCase):
         def _route_resume(url, params=None, headers=None, timeout=None):
             params = params or {}
             if params.get("resumeKey") == "KEY1":
-                return _json_response([["original"], ["http://b.example/"]])
+                return _resumekey_json_response([["original"], ["http://b.example/"]])
             raise AssertionError(f"unexpected params: {params}")
 
         mock_session_cls.return_value.get.side_effect = _route_resume
@@ -2059,7 +2157,9 @@ class TestResumeKeyCache(unittest.TestCase):
         if "showNumPages" in params:
             return _no_pagination_response()
         if params.get("resumeKey") is None:
-            return _json_response([["original"], ["http://a.example/"], [], ["KEY1"]])
+            return _resumekey_json_response(
+                [["original"], ["http://a.example/"], [], ["KEY1"]]
+            )
         raise requests.exceptions.ConnectionError("down")
 
     @patch("waygap.time.sleep")
@@ -2190,7 +2290,7 @@ class TestResumeKeyCache(unittest.TestCase):
             lambda url, params=None, **kwargs: (
                 _no_pagination_response()
                 if "showNumPages" in (params or {})
-                else _json_response([["original"], ["http://b.example/"]])
+                else _resumekey_json_response([["original"], ["http://b.example/"]])
             )
         )
         ensure_archived_db(TARGET, self.cache)
@@ -2208,7 +2308,7 @@ class TestResumeKeyCache(unittest.TestCase):
             if "showNumPages" in params:
                 return _no_pagination_response()
             if params.get("resumeKey") is None:
-                return _json_response(
+                return _resumekey_json_response(
                     [["original"], ["http://a.example/"], [], ["KEY1"]]
                 )
             raise KeyboardInterrupt
@@ -2228,7 +2328,7 @@ class TestResumeKeyCache(unittest.TestCase):
             if "showNumPages" in params:
                 return _no_pagination_response()
             if params.get("resumeKey") is None:
-                return _json_response([["original"], ["http://b.example/"]])
+                return _resumekey_json_response([["original"], ["http://b.example/"]])
             raise AssertionError(f"unexpected params: {params}")
 
         mock_session_cls.return_value.get.side_effect = _route
@@ -2389,7 +2489,7 @@ class TestResumeKeyCache(unittest.TestCase):
         def route(url, params=None, headers=None, timeout=None):
             params = params or {}
             if params.get("resumeKey") == "KEY1":
-                return _json_response(
+                return _resumekey_json_response(
                     [["original"], ["http://b.example/"], [], ["KEY2"]]
                 )
             raise requests.exceptions.ConnectionError("down")
@@ -2447,7 +2547,7 @@ class TestResumeKeyCache(unittest.TestCase):
             lambda url, params=None, **kwargs: (
                 _no_pagination_response()
                 if "showNumPages" in (params or {})
-                else _json_response(
+                else _resumekey_json_response(
                     [["original"], ["http://a.example/"], ["http://b.example/"]]
                 )
             )
@@ -2514,7 +2614,7 @@ class TestResumeKeyCache(unittest.TestCase):
             key = params.get("resumeKey")
             sent_keys.append(key)
             # An unexpected key ends the fetch; the caller checks sent_keys.
-            return _json_response(chunks.get(key, [["original"]]))
+            return _resumekey_json_response(chunks.get(key, [["original"]]))
 
         return route
 
@@ -3045,11 +3145,11 @@ class TestCDXPaginationDB(unittest.TestCase):
                 r.status_code = 400
                 return r
             if params.get("resumeKey") is None:
-                return _json_response(
+                return _resumekey_json_response(
                     [["original"], ["http://x.example/"], [], ["KEY1"]]
                 )
             if params.get("resumeKey") == "KEY1":
-                return _json_response([["original"], ["http://y.example/"]])
+                return _resumekey_json_response([["original"], ["http://y.example/"]])
             raise AssertionError(f"unexpected params: {params}")
 
         mock_session = mock_session_cls.return_value
@@ -3153,7 +3253,7 @@ class TestCDXPaginationDB(unittest.TestCase):
                 return _status_response(404)
             # Recorded and checked below: an AssertionError raised here
             # would make main() return 1 for the wrong reason.
-            return _json_response([["original"]])
+            return _resumekey_json_response([["original"]])
 
         mock_session_cls.return_value.get.side_effect = _route
         with tempfile.TemporaryDirectory() as tmp:
@@ -3188,9 +3288,9 @@ class TestCDXPaginationDB(unittest.TestCase):
         def _route(url, params=None, headers=None, timeout=None):
             params = params or {}
             if "showNumPages" in params:
-                return _json_response(0)
+                return _resumekey_json_response(0)
             if "page" not in params and params.get("resumeKey") is None:
-                return _json_response([["original"], ["http://a.example/"]])
+                return _resumekey_json_response([["original"], ["http://a.example/"]])
             raise AssertionError(f"unexpected params: {params}")
 
         mock_session_cls.return_value.get.side_effect = _route
@@ -4068,10 +4168,10 @@ class TestUnparsableUrls(unittest.TestCase):
             if "showNumPages" in params:
                 return _no_pagination_response()
             if params.get("resumeKey") is None:
-                return _json_response(
+                return _resumekey_json_response(
                     [["original"], ["http://a.example/"], [BAD_PORT_URL], [], ["KEY1"]]
                 )
-            return _json_response(
+            return _resumekey_json_response(
                 [["original"], [LONE_SURROGATE_URL], ["http://b.example/"]]
             )
 
@@ -4200,9 +4300,11 @@ def test_cache_completion_records_utc_build_time(tmp_path, mode):
         params = params or {}
         if "showNumPages" in params:
             return (
-                _json_response(1) if mode == "pagination" else _no_pagination_response()
+                _resumekey_json_response(1)
+                if mode == "pagination"
+                else _no_pagination_response()
             )
-        return _json_response([["original"], ["http://a.example/"]])
+        return _resumekey_json_response([["original"], ["http://a.example/"]])
 
     before = datetime.now(UTC)
     with patch("requests.Session") as session:
@@ -4468,18 +4570,24 @@ def test_resumekey_interrupt_saves_safe_request_and_replays_partial_chunk(
     def request(_session, _url, params, _headers, **_kwargs):
         nonlocal interrupted
         if "showNumPages" in params:
-            return _json_response(0)
+            return _resumekey_json_response(0)
         key = params.get("resumeKey")
         requests_seen.append(key)
         if stage == "request" and key == "KEY2" and not interrupted:
             interrupted = True
             raise KeyboardInterrupt
         chunks = {
-            None: [[urls[0]], [], ["KEY1"]],
-            "KEY1": [[urls[1]], [urls[2]], [], ["KEY2"]],
-            "KEY2": [[urls[3]]],
+            None: [["original", "statuscode"], [urls[0], "200"], [], ["KEY1"]],
+            "KEY1": [
+                ["original", "statuscode"],
+                [urls[1], "200"],
+                [urls[2], "200"],
+                [],
+                ["KEY2"],
+            ],
+            "KEY2": [["original", "statuscode"], [urls[3], "200"]],
         }
-        return _json_response(chunks[key])
+        return _resumekey_json_response(chunks[key])
 
     normalize = waygap._try_normalize_key
 
@@ -4529,10 +4637,12 @@ def test_cli_resumekey_interrupt_hint_matches_saved_checkpoint(
 
     def request(_session, _url, params, _headers, **_kwargs):
         if "showNumPages" in params:
-            return _json_response(0)
+            return _resumekey_json_response(0)
         if option == "first_request" or params.get("resumeKey") == "KEY1":
             raise KeyboardInterrupt
-        return _json_response([["https://example.com/a"], [], ["KEY1"]])
+        return _resumekey_json_response(
+            [["original", "statuscode"], ["https://example.com/a", "200"], [], ["KEY1"]]
+        )
 
     args = ["waygap.py", TARGET, "--input", str(input_file), "--cache", str(cache)]
     if option in ("refresh", "no_cache"):
@@ -4570,10 +4680,12 @@ def test_resumekey_interrupt_does_not_hint_after_checkpoint_write_failure(
 
     def request(_session, _url, params, _headers, **_kwargs):
         if "showNumPages" in params:
-            return _json_response(0)
+            return _resumekey_json_response(0)
         if params.get("resumeKey") == "KEY1":
             raise KeyboardInterrupt
-        return _json_response([["https://example.com/a"], [], ["KEY1"]])
+        return _resumekey_json_response(
+            [["original", "statuscode"], ["https://example.com/a", "200"], [], ["KEY1"]]
+        )
 
     original_meta = waygap.write_meta
 
@@ -4664,8 +4776,8 @@ def test_cli_case_matching_cache_profile_and_fetch_collapse(
     def request(_session, _url, params, _headers, **_kwargs):
         requests_seen.append(dict(params))
         if "showNumPages" in params:
-            return _json_response(0 if fallback else 1)
-        return _json_response([["original"], [archived]])
+            return _resumekey_json_response(0 if fallback else 1)
+        return _resumekey_json_response([["original", "statuscode"], [archived, "200"]])
 
     argv = [
         "waygap",
@@ -4692,7 +4804,13 @@ def test_cli_case_matching_cache_profile_and_fetch_collapse(
     )
     assert bool(requests_seen) is sensitive
     if sensitive:
-        assert all(p["collapse"] == "original" for p in requests_seen)
+        fetch_requests = [p for p in requests_seen if "showNumPages" not in p]
+        if fallback:
+            assert all("collapse" not in p for p in fetch_requests)
+            assert all("filter" not in p for p in fetch_requests)
+            assert all(p["fl"] == "original,statuscode" for p in fetch_requests)
+        else:
+            assert all(p["collapse"] == "original" for p in fetch_requests)
     with contextlib.closing(sqlite3.connect(cache)) as conn:
         assert read_meta(conn)["key_profile"] == (
             "surt:path_lowercase=False,query_lowercase=False"
@@ -4705,7 +4823,14 @@ def test_cli_case_matching_cache_profile_and_fetch_collapse(
         requests_seen.clear()
         monkeypatch.setattr("sys.argv", argv)
         assert main() == 0
-        assert requests_seen and all(p["collapse"] == "urlkey" for p in requests_seen)
+        fetch_requests = [p for p in requests_seen if "showNumPages" not in p]
+        if fallback:
+            assert fetch_requests and all("collapse" not in p for p in fetch_requests)
+            assert all(p["fl"] == "original,statuscode" for p in fetch_requests)
+        else:
+            assert fetch_requests and all(
+                p["collapse"] == "urlkey" for p in fetch_requests
+            )
         assert output.read_text(encoding="utf-8") == ""
 
 
@@ -4731,7 +4856,9 @@ def test_case_sensitive_manual_resume_requires_matching_profile(
 
     def request(_session, _url, params, _headers, **_kwargs):
         requests_seen.append(dict(params))
-        return _json_response([["https://example.com/Page"]])
+        return _resumekey_json_response(
+            [["original", "statuscode"], ["https://example.com/Page", "200"]]
+        )
 
     monkeypatch.setattr(waygap, "_get_with_retries", request)
     if not matching_profile:
@@ -4741,7 +4868,9 @@ def test_case_sensitive_manual_resume_requires_matching_profile(
     else:
         ensure_archived_db(TARGET, cache, key_opts=opts, initial_resume_key="KEY1")
         assert requests_seen[0]["resumeKey"] == "KEY1"
-        assert requests_seen[0]["collapse"] == "original"
+        assert "collapse" not in requests_seen[0]
+        assert "filter" not in requests_seen[0]
+        assert requests_seen[0]["fl"] == "original,statuscode"
         with contextlib.closing(sqlite3.connect(cache)) as conn:
             assert conn.execute("SELECT key FROM archived").fetchall() == [
                 ("com,example)/Page",)
@@ -4783,9 +4912,13 @@ def test_progress_warnings_redraw_bar_and_restore_logging(
         params = params or {}
         if "showNumPages" in params:
             return (
-                _no_pagination_response() if mode == "resumekey" else _json_response(1)
+                _no_pagination_response()
+                if mode == "resumekey"
+                else _resumekey_json_response(1)
             )
-        return _json_response([["original"], [BAD_PORT_URL], ["http://example.com/a"]])
+        return _resumekey_json_response(
+            [["original"], [BAD_PORT_URL], ["http://example.com/a"]]
+        )
 
     cache = str(tmp_path / "cache.db")
     input_file = tmp_path / "input.txt"
