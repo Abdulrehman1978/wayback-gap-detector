@@ -69,7 +69,7 @@ waygap TARGET_URL [OPTIONS]
 | `--batch-size N` | `500` | DB照合時のURL照会バッチサイズ |
 | `--output-archived [FILE]` | `archived.txt` | アーカイブ済みURL（照合された手元入力行）もファイルに書き出す |
 | `--resume-key KEY` | *(なし)* | 中断した `resumeKey` フォールバック取得を再開（paginationモードは自動再開） |
-| `--limit N` | *(サーバ 既定値)* | `resumeKey` 逐次取得専用の1リクエストあたりチャンク量（paginationモードでは無視される） |
+| `--limit N` | `10000` | `resumeKey` 逐次取得専用の、1リクエストで受け取る最大行数（paginationモードでは無視される）。大きくすると、大きな対象でアーカイブ済みのURLが漏れることがある |
 | `--version` | — | プログラムのバージョンを表示して終了 |
 | `-v`, `--verbose` | — | DEBUGレベルのログを有効化 |
 

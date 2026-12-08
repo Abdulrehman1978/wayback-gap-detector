@@ -4877,3 +4877,53 @@ def test_checkpoint_keeps_server_resume_key(tmp_path, monkeypatch, caplog, stop)
         meta = read_meta(conn)
     assert meta.get("resume_key") == server_key
     assert meta["completed"] == "0"
+
+
+@pytest.mark.parametrize("mode", ["fallback", "manual_resume"])
+@pytest.mark.parametrize(("options", "limit"), [([], 10000), (["--limit", "500"], 500)])
+def test_resumekey_requests_send_limit(tmp_path, mode, options, limit):
+    cache = tmp_path / "cache.db"
+    input_file = tmp_path / "urls.txt"
+    input_file.write_text("http://a.example/\n", encoding="utf-8")
+    argv = [
+        "waygap.py",
+        TARGET,
+        "--input",
+        str(input_file),
+        "--output",
+        str(tmp_path / "not_archived.txt"),
+        "--cache",
+        str(cache),
+        *options,
+    ]
+    if mode == "manual_resume":
+        conn = open_db(str(cache))
+        write_meta(
+            conn,
+            {
+                **expected_meta(TARGET, {}, None),
+                "completed": "0",
+                "mode": "resumekey",
+                "resumekey_v": RESUMEKEY_FETCH_VERSION,
+                "resume_key": "KEY1",
+            },
+        )
+        conn.close()
+        argv += ["--resume-key", "KEY1"]
+    chunks = [
+        [["original"], ["http://a.example/"], [], ["KEY2"]],
+        [["original"], ["http://b.example/"]],
+    ]
+    sent: list[int | None] = []
+
+    def route(url, params=None, headers=None, timeout=None):
+        params = params or {}
+        if "showNumPages" in params:
+            return _no_pagination_response()
+        sent.append(params.get("limit"))
+        return _json_response(chunks[len(sent) - 1])
+
+    with patch("requests.Session") as session, patch("sys.argv", argv):
+        session.return_value.get.side_effect = route
+        assert main() == 0
+    assert sent == [limit, limit]

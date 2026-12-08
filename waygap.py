@@ -78,7 +78,9 @@ DB_SCHEMA_VERSION = "1"
 # the beginning. Earlier versions could mark an incomplete resumeKey cache
 # as completed (including after an unchecked manual resume), and versions
 # up to 3 dropped the row each resumeKey names at --limit response
-# boundaries, so older completed resumeKey caches are fetched again.
+# boundaries and sent no `limit` by default, which could miss rows on large
+# targets (see DEFAULT_LIMIT), so older completed resumeKey caches are
+# fetched again.
 # Not part of expected_meta(): pagination caches are not affected.
 RESUMEKEY_FETCH_VERSION = "4"
 LOOKUP_BATCH_SIZE = 500
@@ -112,6 +114,12 @@ CDX_OUTAGE_WAITS = (10.0, 20.0)
 # Page fetch workers. The request rate is set by CDX_REQUEST_INTERVAL, so
 # workers only hide response latency; 2 keep the interval filled.
 DEFAULT_WORKERS = 2
+# Rows per request in resumeKey mode. Once a request has read about 1,600
+# pages (as counted by showNumPages), the CDX server silently leaves out most
+# of the rows after that (measured on 2026-12-04 and 2026-12-07). `limit`
+# usually ends a response earlier: on mozilla.org/*, rows were missing with
+# 150000 but not with 10000.
+DEFAULT_LIMIT = 10000
 # Seconds between checks while waiting for page fetches. Windows delivers
 # Ctrl+C to a waiting main thread only when its wait returns, so the wait
 # for completed pages is split into polls of this length.
@@ -954,7 +962,7 @@ def _cdx_params(
         params["page"] = page
     if page_size is not None:
         params["pageSize"] = page_size
-    # Omit `limit` when unset so the CDX server applies its own default.
+    # Unset only in pagination mode (see fetch_page_rows()).
     if limit is not None:
         params["limit"] = limit
     if collapse:
@@ -1277,7 +1285,7 @@ def ensure_archived_db(
     cache_file: str,
     key_opts: dict[str, Any] | None = None,
     initial_resume_key: str | None = None,
-    limit: int | None = None,
+    limit: int = DEFAULT_LIMIT,
     page_size: int | None = None,
     workers: int = DEFAULT_WORKERS,
     refresh: bool = False,
@@ -1720,9 +1728,10 @@ examples:
         "--limit",
         dest="limit",
         type=int,
-        default=None,
-        help="chunk size per request for resumeKey sequential fetch only "
-        "(pagination mode ignores it; default: server default)",
+        default=DEFAULT_LIMIT,
+        help="maximum rows per request, for resumeKey sequential fetch only "
+        "(pagination mode ignores it; larger values can miss archived URLs on "
+        f"large targets; default: {DEFAULT_LIMIT})",
     )
     parser.add_argument(
         "--page-size",
